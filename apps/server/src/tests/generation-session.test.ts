@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { SseEvent, StreamEvent } from '@lorekeeper/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
-import { isGenerating, runGenerationSession } from '../generation/session';
+import { isGenerating, resolveIdleTimeoutMs, runGenerationSession } from '../generation/session';
 import type { SseWriter } from '../generation/sseWriter';
 import { providerRegistry, setProviderForTesting } from '../providers';
 import { type LlmProvider, ProviderError } from '../providers/types';
@@ -353,11 +353,102 @@ describe('SSE generation session', () => {
     expect(errorEvent?.type).toBe('error');
     if (errorEvent?.type === 'error') {
       expect(errorEvent.code).toBe('idle_timeout');
+      // The message reports the actual elapsed threshold.
+      expect(errorEvent.message).toMatch(/sent no data for \d+s/);
     }
     const messages = await chatMessages();
     const reply = messages.at(-1) as { isError: boolean; error: { code: string } | null };
     expect(reply.isError).toBe(true);
     expect(reply.error?.code).toBe('idle_timeout');
+  });
+
+  it('resolves the idle timeout from the composer setting with override precedence', async () => {
+    // No composer row stored yet → schema default (60 s).
+    expect(resolveIdleTimeoutMs(app.db)).toBe(60_000);
+
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { composer: { idleTimeoutSeconds: 360 } },
+    });
+    expect(resolveIdleTimeoutMs(app.db)).toBe(360_000);
+
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { composer: { idleTimeoutSeconds: 30 } },
+    });
+    expect(resolveIdleTimeoutMs(app.db)).toBe(30_000);
+
+    // Explicit overrides (watchdog tests, future callers) always win.
+    expect(resolveIdleTimeoutMs(app.db, 250)).toBe(250);
+
+    // Restore the default for later tests.
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { composer: { idleTimeoutSeconds: 60 } },
+    });
+    expect(resolveIdleTimeoutMs(app.db)).toBe(60_000);
+  });
+
+  it('does not idle-timeout Ollama generations (local models prefill slowly)', async () => {
+    // A 27B local model can spend minutes in prompt eval before the first
+    // token — the idle watchdog only guards cloud connections (owner
+    // decision 2026-09-14). The stall here outlasts the idle window but the
+    // session must complete.
+    const originalOllama = providerRegistry.ollama;
+    const slowOllama: LlmProvider = {
+      ...originalOllama,
+      id: 'ollama',
+      label: 'Slow Ollama',
+      baseUrl: 'mock://test',
+      async *streamChat(_request, _apiKey, signal) {
+        yield { type: 'delta', text: 'slow' };
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (signal.aborted) {
+          yield { type: 'done', finishReason: 'aborted' };
+          return;
+        }
+        yield { type: 'delta', text: ' prefill finally done' };
+        yield { type: 'done', finishReason: 'stop' };
+      },
+    };
+    setProviderForTesting('ollama', slowOllama);
+    try {
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/chats/${chatId}`,
+        payload: { providerId: 'ollama' },
+      });
+      await sendUserMessage('ollama idle probe');
+      const harness = fakeWriter();
+      const outcome = await runGenerationSession({
+        db: app.db,
+        dataDir,
+        keyStore,
+        writer: harness.writer,
+        chatId,
+        idleTimeoutMs: 60,
+        idleCheckMs: 20,
+      });
+      expect(outcome.status).toBe('completed');
+      expect(harness.events.find((e) => e.type === 'error')).toBeUndefined();
+      const messages = await chatMessages();
+      const reply = messages.at(-1) as { isError: boolean; variants: Array<{ text: string }> };
+      expect(reply.isError).toBe(false);
+      const replyText = reply.variants.map((v) => v.text).join('');
+      expect(replyText).toContain('slow');
+      expect(replyText).toContain('prefill finally done');
+    } finally {
+      setProviderForTesting('ollama', originalOllama);
+      // Restore the chat's provider so later tests keep their expectations.
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/chats/${chatId}`,
+        payload: { providerId: 'openrouter' },
+      });
+    }
   });
 
   it('reports idle_timeout when the watchdog aborts a stream the provider ends as done(aborted)', async () => {

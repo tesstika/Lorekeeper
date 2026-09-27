@@ -7,8 +7,8 @@
   "type": "module",
   "engines": {
     "bun": ">=1.4.2",
-    "node": ">=26.8.2",
-    "npm": ">=12.0.2"
+    "node": ">=26.10.0",
+    "npm": ">=12.1.0"
   },
   "workspaces": [
     "apps/*",
@@ -28,11 +28,16 @@
     "db:migrate": "bun apps/server/src/db/migrate.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.13",
-    "@types/node": "26.5.1",
-    "drizzle-kit": "0.31.10",
+    "@biomejs/biome": "2.5.14",
+    "@types/node": "26.6.3",
+    "drizzle-kit": "0.31.11",
     "typescript": "7.0.2",
     "vite-plugin-vue-devtools": "8.2.1",
-    "vitest": "5.0.1"
+    "vitest": "5.0.2"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.28.2"
+    }
   }
 }

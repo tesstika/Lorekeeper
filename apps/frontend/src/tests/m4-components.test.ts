@@ -299,6 +299,7 @@ vi.mock('@/api', async (importOriginal) => {
           caretBlinkMs: 500,
           deliveredBlinkMs: 250,
           deliveredBlinks: 6,
+          idleTimeoutSeconds: 60,
         },
       }),
       getProviders: async () => [

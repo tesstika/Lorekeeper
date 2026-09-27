@@ -19,7 +19,7 @@ export { isGenerating, resolveGenerationConfig, SessionConfigError } from './con
 import type { AssembledPrompt } from '../prompt/assemble';
 import { getChatRow } from '../services/chatsRepo';
 import { saveThought } from '../services/messagesRepo';
-import { getSteppedThinking } from '../services/settingsRepo';
+import { getComposer, getSteppedThinking } from '../services/settingsRepo';
 import {
   activeGenerations,
   type ResolvedGenerationConfig,
@@ -38,8 +38,17 @@ import { isNativeReasoningModel, runThinkingPass } from './thinking';
 // ---------------------------------------------------------------------------
 
 export const HEARTBEAT_MS = 15_000;
-export const IDLE_TIMEOUT_MS = 30_000;
 export const IDLE_CHECK_MS = 5_000;
+
+/**
+ * Idle-watchdog window for one generation: the user-configured Request & Stream
+ * Timeout (Settings → Composer Behavior, `composer.idleTimeoutSeconds`) unless
+ * a caller override is supplied (tests drive the watchdog with tiny values).
+ */
+export function resolveIdleTimeoutMs(db: LorekeeperDb, overrideMs?: number): number {
+  if (overrideMs !== undefined) return overrideMs;
+  return getComposer(db).idleTimeoutSeconds * 1000;
+}
 
 export interface SessionOptions {
   db: LorekeeperDb;
@@ -126,7 +135,7 @@ function mapFinishReason(reason: string | null): 'stop' | 'length' | 'aborted' {
 export async function runGenerationSession(options: SessionOptions): Promise<SessionOutcome> {
   const { db, writer, chatId } = options;
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
-  const idleTimeoutMs = options.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+  const idleTimeoutMs = resolveIdleTimeoutMs(db, options.idleTimeoutMs);
   const idleCheckMs = options.idleCheckMs ?? IDLE_CHECK_MS;
 
   let target: PendingTarget | null = null;
@@ -235,18 +244,27 @@ export async function runGenerationSession(options: SessionOptions): Promise<Ses
   let idleFired = false;
   let thinkingActive = false;
   const heartbeat = setInterval(() => writer.writeComment('ping'), heartbeatMs);
-  const idleWatchdog = setInterval(() => {
-    // Pass 1 legitimately produces no provider bytes for minutes — hold the
-    // watchdog baseline while it runs (heartbeats keep the transport alive).
-    if (thinkingActive) {
-      lastDataAt = Date.now();
-      return;
-    }
-    if (Date.now() - lastDataAt > idleTimeoutMs) {
-      idleFired = true;
-      controller.abort();
-    }
-  }, idleCheckMs);
+  // The idle watchdog protects against dead cloud connections. Local Ollama
+  // models legitimately prefill for minutes on a single GPU (observed: 27B
+  // models > 30 s of prompt eval before the first token) and the Stop button
+  // remains the escape hatch — so the watchdog is disabled for Ollama
+  // entirely (owner decision, feature feedback 2026-09-14).
+  const idleWatchdog =
+    config.providerId === 'ollama'
+      ? null
+      : setInterval(() => {
+          // Pass 1 legitimately produces no provider bytes for minutes — hold
+          // the watchdog baseline while it runs (heartbeats keep the
+          // transport alive).
+          if (thinkingActive) {
+            lastDataAt = Date.now();
+            return;
+          }
+          if (Date.now() - lastDataAt > idleTimeoutMs) {
+            idleFired = true;
+            controller.abort();
+          }
+        }, idleCheckMs);
 
   let outcome: SessionOutcome;
   try {
@@ -390,7 +408,7 @@ export async function runGenerationSession(options: SessionOptions): Promise<Ses
     ) {
       thrown = new ProviderError(
         'idle_timeout',
-        `Provider sent no data for over ${Math.round(idleTimeoutMs / 1000)}s — stream aborted`,
+        `Upstream provider sent no data for ${Math.round(idleTimeoutMs / 1000)}s — stream aborted`,
       );
     }
 
@@ -459,7 +477,7 @@ export async function runGenerationSession(options: SessionOptions): Promise<Ses
     }
   } finally {
     clearInterval(heartbeat);
-    clearInterval(idleWatchdog);
+    if (idleWatchdog) clearInterval(idleWatchdog);
     activeGenerations.delete(chatId);
     writer.end();
   }

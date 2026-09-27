@@ -93,6 +93,46 @@ describe('settings sections', () => {
     });
   });
 
+  it('PATCH accepts the composer idle timeout and keeps untouched keys', async () => {
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { composer: { idleTimeoutSeconds: 360, enterToSend: false } },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().composer).toMatchObject({ idleTimeoutSeconds: 360, enterToSend: false });
+
+    // Untouched-keys regression (D-Z1): a later composer PATCH must not reset
+    // the stored idle timeout.
+    const untouched = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { composer: { autoScroll: false } },
+    });
+    expect(untouched.statusCode).toBe(200);
+    expect(untouched.json().composer).toMatchObject({
+      idleTimeoutSeconds: 360,
+      enterToSend: false,
+      autoScroll: false,
+    });
+
+    // Range bounds: 30–360 seconds.
+    const low = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { composer: { idleTimeoutSeconds: 29 } },
+    });
+    expect(low.statusCode).toBe(400);
+    expect(low.json().code).toBe('validation_error');
+    const high = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { composer: { idleTimeoutSeconds: 361 } },
+    });
+    expect(high.statusCode).toBe(400);
+    expect(high.json().code).toBe('validation_error');
+  });
+
   it('rejects invalid values with the validation envelope (narrowed details)', async () => {
     const response = await app.inject({
       method: 'PATCH',

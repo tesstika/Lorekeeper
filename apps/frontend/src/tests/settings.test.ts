@@ -36,6 +36,7 @@ const settingsFixture: SettingsResponse = {
     caretBlinkMs: 500,
     deliveredBlinkMs: 250,
     deliveredBlinks: 6,
+    idleTimeoutSeconds: 60,
   },
   imageCaptioning: {
     enabled: false,
@@ -116,6 +117,7 @@ const apiState = vi.hoisted(() => {
       caretBlinkMs: 500,
       deliveredBlinkMs: 250,
       deliveredBlinks: 6,
+      idleTimeoutSeconds: 60,
     },
     imageCaptioning: {
       enabled: false,
@@ -390,6 +392,27 @@ describe('ComposerCard', () => {
     await flushPromises();
     expect(apiState.settings.composer.caretBlinkMs).toBe(800);
     expect(store.composer.caretBlinkMs).toBe(800);
+  });
+
+  it('persists the request & stream timeout from slider and stepper', async () => {
+    const store = useSettingsStore();
+    await store.load();
+    const Host = host('<div><ComposerCard /></div>', { ComposerCard });
+    const wrapper = mount(Host, { global: { plugins: [vaporInteropPlugin] } });
+
+    expect(wrapper.text()).toContain('1m');
+
+    await wrapper.find('input[aria-label="Request & stream timeout"]').setValue('300');
+    await flushPromises();
+    expect(apiState.settings.composer.idleTimeoutSeconds).toBe(300);
+    expect(store.composer.idleTimeoutSeconds).toBe(300);
+    expect(wrapper.text()).toContain('5m');
+
+    await wrapper.find('button[aria-label="Increase request & stream timeout"]').trigger('click');
+    await flushPromises();
+    expect(apiState.settings.composer.idleTimeoutSeconds).toBe(305);
+    expect(store.composer.idleTimeoutSeconds).toBe(305);
+    expect(wrapper.text()).toContain('5m 5s');
   });
 });
 

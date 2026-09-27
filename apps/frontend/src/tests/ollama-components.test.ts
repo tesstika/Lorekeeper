@@ -85,6 +85,7 @@ const apiState = vi.hoisted(() => {
         caretBlinkMs: 500,
         deliveredBlinkMs: 250,
         deliveredBlinks: 6,
+        idleTimeoutSeconds: 60,
       },
     } as Record<string, unknown>,
     providerCatalog: [] as Array<{

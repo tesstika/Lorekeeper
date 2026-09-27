@@ -11,6 +11,14 @@ const store = useSettingsStore();
 
 const composer = computed(() => store.composer);
 
+/** Readable timeout unit: 45 → "45s", 60 → "1m", 90 → "1m 30s", 360 → "6m". */
+function timeoutLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
+}
+
 function update(patch: Parameters<typeof store.updateComposer>[0]): void {
   store.updateComposer(patch).catch(() => {
     // Re-sync from the server so the UI reflects the stored state after a failure.
@@ -132,6 +140,44 @@ function update(patch: Parameters<typeof store.updateComposer>[0]): void {
           :step="1"
           @update:model-value="update({ deliveredBlinks: composer.deliveredBlinks })"
         />
+      </div>
+
+      <!-- Request & stream timeout -->
+      <div class="space-y-2 p-3.5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[16px] font-semibold leading-5.5 text-on-surface">Request &amp; stream timeout</span>
+            <p class="mt-0.5 text-[11px] leading-3.5 text-secondary">
+              Maximum duration to wait for the initial response or between stream tokens before timing
+              out. Increase this up to 360s (6 min) for heavy thinking models or congested queues.
+            </p>
+          </div>
+          <span class="shrink-0 whitespace-nowrap rounded-full border border-outline-variant/40 bg-surface-container-highest px-2.5 py-0.5 font-mono text-xs font-semibold text-primary">
+            {{ timeoutLabel(composer.idleTimeoutSeconds) }}
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="min-w-0 flex-1">
+            <RangeSlider
+              v-model="composer.idleTimeoutSeconds"
+              label="Request & stream timeout"
+              :min="30"
+              :max="360"
+              :step="5"
+              :scale-labels="['30s', '3m 15s', '6m']"
+              @update:model-value="update({ idleTimeoutSeconds: composer.idleTimeoutSeconds })"
+            />
+          </div>
+          <NumberStepper
+            v-model="composer.idleTimeoutSeconds"
+            label="request & stream timeout"
+            :min="30"
+            :max="360"
+            :step="5"
+            :format="timeoutLabel"
+            @update:model-value="update({ idleTimeoutSeconds: composer.idleTimeoutSeconds })"
+          />
+        </div>
       </div>
     </div>
   </section>

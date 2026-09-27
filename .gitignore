@@ -26,6 +26,7 @@ Thumbs.db
 .commandcode/
 .playwright-mcp/
 temp/
+ava/
 IMPLEMENTATION_PLAN.md
 DEVELOPER_NOTES.md
 M*_AUDIT_SIGNOFF.md

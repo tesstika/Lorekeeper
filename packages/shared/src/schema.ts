@@ -116,6 +116,13 @@ export const composerSchema = z.object({
   caretBlinkMs: z.number().int().min(100).max(2000).default(500),
   deliveredBlinkMs: z.number().int().min(50).max(2000).default(250),
   deliveredBlinks: z.number().int().min(1).max(30).default(6),
+  /**
+   * Request & stream idle timeout (seconds): how long the generation engine
+   * waits for the first upstream byte / between stream tokens before aborting
+   * with `idle_timeout`. Range 30–360 covers congested queues and heavy
+   * thinking models; Ollama generations bypass the watchdog entirely.
+   */
+  idleTimeoutSeconds: z.number().int().min(30).max(360).default(60),
 });
 export type ComposerSettings = z.output<typeof composerSchema>;
 export type ComposerPatch = z.input<typeof composerSchema>;
@@ -259,6 +266,7 @@ export const composerPatchSchema = z.object({
   caretBlinkMs: z.number().int().min(100).max(2000).optional(),
   deliveredBlinkMs: z.number().int().min(50).max(2000).optional(),
   deliveredBlinks: z.number().int().min(1).max(30).optional(),
+  idleTimeoutSeconds: z.number().int().min(30).max(360).optional(),
 });
 export type ComposerPatchValue = z.output<typeof composerPatchSchema>;
 
