@@ -1,3 +1,4 @@
+import {SamplingEditor} from './SamplingEditor'
 import {copyLink,CopyLink} from './SceneTools'
 import {PullMeter,useMoondream,type PullProgress} from './Moondream'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
@@ -90,12 +91,10 @@ function Overrides(){
 }
 function PresetForm({initial}:{initial:Preset}){
  const {t,show,update}=useStudio()
- const [p,set]=useState(initial)
- return <Modal title={t('preset')} footer={<><button type="button" onClick={()=>show(null)}>{t('cancel')}</button><button type="button" className="primary" disabled={!p.name.trim()||p.maxTokens<1} onClick={()=>{update(d=>{const i=d.presets.findIndex(x=>x.id===p.id);if(i<0)d.presets.push(p);else d.presets[i]=p});show(null)}}>{t('save')}</button></>}>
- <label>{t('name')}<input value={p.name} onChange={e=>set({...p,name:e.target.value})}/></label>
- {(['temperature','maxTokens','topP','topK','frequency','presence','repeat'] as const).map(k=><label key={k}>{t(k)}<input type="number" value={p[k]} step={k==='topK'||k==='maxTokens'?1:.01} onChange={e=>set({...p,[k]:+e.target.value})}/></label>)}
- <label>{t('stops')}<textarea value={p.stop} onChange={e=>set({...p,stop:e.target.value})}/></label>
- </Modal>
+ return <SamplingEditor t={t} initial={initial} close={()=>show(null)} save={p=>{
+  update(d=>{const i=d.presets.findIndex(x=>x.id===p.id);if(i<0)d.presets.push(p);else d.presets[i]=p})
+  show(null)
+ }}/>
 }
 export function Language({compact=false}){
  const {t,s,update}=useStudio()

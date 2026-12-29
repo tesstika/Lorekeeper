@@ -21,6 +21,7 @@
 .dieBadge:before,.dieBadge:after{content:'';position:absolute;inset:0;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:var(--secondary);z-index:-1}
 .dieBadge:after{inset:1.5px;background:var(--raised)}
 .checkName{min-width:0;overflow-wrap:anywhere;font:600 18px/1.2 var(--serif);color:var(--paper)}
+.assistant .rollCard{margin-bottom:12px}
 .rollCard small{display:block;color:var(--dim);font:11px var(--mono);margin-top:5px}
 .rollCard .criticalGold{color:#f5ce70}
 .rollCard .criticalRed{color:#ff8493}

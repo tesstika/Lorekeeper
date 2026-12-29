@@ -192,7 +192,8 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
   function rooms(id: string) {
     return sql
       .prepare(
-        `SELECT r.*,(SELECT count(*) FROM lobby_messages WHERE roomId=r.id) AS messageCount
+        `SELECT r.id,r.lobbyId,r.name,r.description,r.isDefault,r.dormant,r.createdAt,r.updatedAt,
+      (SELECT count(*) FROM lobby_messages WHERE roomId=r.id AND senderKind<>'system') AS messageCount
       FROM lobby_rooms r WHERE lobbyId=? ORDER BY isDefault DESC,createdAt,rowid`
       )
       .all(id)
@@ -274,7 +275,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         p.roomId ?? rooms(id)[0].id
       )
   }
-  function insertMessage(id: string, m: GroupMessage) {
+  function writeMessage(id: string, m: GroupMessage) {
     sql
       .prepare(
         'INSERT INTO lobby_messages(id,lobbyId,memberId,senderName,senderKind,senderAvatar,text,thought,model,reasoningHidden,createdAt,editedAt,images,roomId,systemKind,rolls) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
@@ -298,15 +299,75 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         JSON.stringify(m.rolls ?? [])
       )
   }
-  // A seat remains in the scene across disconnects. Only membership changes end a visit.
+  function insertMessage(id: string, m: GroupMessage) {
+    sql.exec('BEGIN IMMEDIATE')
+    try {
+      // AI replies can finish after a human message. Order by commit time, with rowid breaking ties.
+      m.createdAt = Date.now()
+      const pending = sql.prepare('SELECT pendingResumeBy FROM lobby_rooms WHERE id=?').get(m.roomId!)?.pendingResumeBy
+      if (pending) {
+        const last = sql
+          .prepare(
+            `SELECT systemKind FROM lobby_messages WHERE roomId=?
+          ORDER BY createdAt DESC,rowid DESC LIMIT 1`
+          )
+          .get(m.roomId!)
+        if (
+          last &&
+          last.systemKind !== 'scene_resumed' &&
+          sql.prepare("SELECT 1 FROM lobby_messages WHERE roomId=? AND senderKind<>'system' LIMIT 1").get(m.roomId!)
+        ) {
+          const { memberId, senderName, senderAvatar } = JSON.parse(String(pending))
+          writeMessage(id, {
+            id: randomUUID(),
+            roomId: m.roomId,
+            memberId,
+            senderName,
+            senderAvatar,
+            senderKind: 'system',
+            systemKind: 'scene_resumed',
+            text: '',
+            thought: '',
+            model: '',
+            reasoningHidden: false,
+            createdAt: m.createdAt
+          })
+        }
+        sql
+          .prepare('UPDATE lobby_rooms SET dormant=0,pendingResumeBy=NULL,updatedAt=? WHERE id=?')
+          .run(m.createdAt, m.roomId!)
+      }
+      writeMessage(id, m)
+      sql.exec('COMMIT')
+    } catch (error) {
+      sql.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  // A visit lasts until the last seat leaves, even across disconnects or a server restart.
   function reconcile(id: string) {
     const cast = members(id)
     for (const room of rooms(id)) {
       const entrant = cast.find((p) => p.roomId === room.id)
-      if (room.dormant === !entrant) continue
-      sql.prepare('UPDATE lobby_rooms SET dormant=?,updatedAt=? WHERE id=?').run(+!entrant, Date.now(), room.id)
-      if (entrant && room.messageCount) {
-        insertMessage(id, { ...newMessage(entrant), senderKind: 'system', systemKind: 'scene_resumed', model: '' })
+      if (!entrant) {
+        sql
+          .prepare(
+            `UPDATE lobby_rooms SET dormant=1,pendingResumeBy=NULL,updatedAt=?
+          WHERE id=? AND (dormant=0 OR pendingResumeBy IS NOT NULL)`
+          )
+          .run(Date.now(), room.id)
+      } else if (room.dormant) {
+        // Keep the first entrant until someone speaks or rolls. Empty rooms need no separator.
+        const pending = room.messageCount
+          ? JSON.stringify({ memberId: entrant.id, senderName: entrant.name, senderAvatar: entrant.avatar })
+          : null
+        sql
+          .prepare(
+            `UPDATE lobby_rooms SET dormant=?,pendingResumeBy=?,updatedAt=?
+          WHERE id=? AND pendingResumeBy IS NULL`
+          )
+          .run(+(pending !== null), pending, Date.now(), room.id)
       }
     }
   }
@@ -482,7 +543,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     res.json(
       sql
         .prepare(
-          `SELECT l.*,count(m.id) AS seats,(SELECT count(*) FROM lobby_messages WHERE lobbyId=l.id) AS messageCount FROM lobbies l JOIN lobby_members m ON l.id=m.lobbyId
+          `SELECT l.*,count(m.id) AS seats,(SELECT count(*) FROM lobby_messages WHERE lobbyId=l.id AND senderKind<>'system') AS messageCount FROM lobbies l JOIN lobby_members m ON l.id=m.lobbyId
  GROUP BY l.id ORDER BY updatedAt DESC`
         )
         .all()

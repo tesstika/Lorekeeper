@@ -146,6 +146,7 @@ export function DiceButton({
   async function send() {
     wait(true)
     onBusy?.(true)
+    if (matchMedia('(max-width: 900px)').matches) toggle(false)
     try {
       const result: DiceRoll = await api(path, { die, modifier, label, roomId })
       latest.current?.(result)

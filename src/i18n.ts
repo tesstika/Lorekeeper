@@ -1,6 +1,10 @@
 const pairs={
- rooms:['Rooms','Комнаты'],mainHall:['Main hall','Общий зал'],addRoom:['Add room','Новая комната'],editRoom:['Edit room','Изменить комнату'],
- roomName:['Room name','Название комнаты'],atmosphere:['Atmosphere (optional)','Атмосфера (необязательно)'],
+ rooms:['Rooms','Комнаты'],mainHall:['Main hall','Общий зал'],addRoom:['Add room','Новая комната'],editRoom:['Edit room','Редактировать комнату'],
+ roomName:['Room name','Название комнаты'],atmosphere:['Atmosphere / description','Атмосфера / описание'],
+ createRoom:['Create room','Создать комнату'],occupants:['Occupants','Участники'],dormant:['Dormant','В покое'],
+ kitchen:['Kitchen','Кухня'],courtyard:['Courtyard','Двор'],study:['Study','Кабинет'],
+ roomNameHint:['The moonlit observatory','Лунная обсерватория'],
+ atmosphereHint:['Rain taps the glass dome. The brass telescope points to a star that was never there before…','Дождь стучит по стеклянному куполу. Медный телескоп направлен на звезду, которой вчера ещё не было…'],
  roomLimit:['This lobby has reached its limit of 12 rooms.','В лобби уже 12 комнат.'],
  removeRoom:['Delete room','Удалить комнату'],roomWarning:['The room history will be erased and everyone inside will return to the main room.','История комнаты будет удалена, а все её участники вернутся в основную комнату.'],
  moveAI:['Move AI','Переместить ИИ'],moveSeat:['Move participant','Переместить участника'],

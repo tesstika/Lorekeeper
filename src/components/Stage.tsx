@@ -1,6 +1,5 @@
 import { DiceButton, DiceStage, RollCards } from './Dice'
 import { Rooms, RoomEditor, MoveSeat, type RoomTools } from './Rooms'
-import type { LobbyRoom } from '../domain/state'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -415,7 +414,7 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
     last = useRef(0)
   const path = 'lobbies/' + code + '/'
   const { ask, dialog } = useDecision(t)
-  const [editor, editRoom] = useState<LobbyRoom | null>()
+  const [editorId, editRoom] = useState<string | null>()
   const seen = useRef(new Map<string, number>())
   const [copyUrl, setCopy] = useState('')
   const pictures = usePictures(t, 'lobbies/' + code, show, sending)
@@ -574,13 +573,22 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
       void api(path + 'rooms/' + id + '/move', { memberId }).catch(report)
     }
   }
+  const editor = editorId === null ? null : room.rooms.find((r) => r.id === editorId)
   const current = room.rooms.find((r) => r.id === room.roomId)!
   const typing = room.members.filter((p) => p.id !== mine && room.typing.includes(p.id)).map((p) => p.name)
   return (
     <div className={'roomWrap ' + (right ? 'right' : '')}>
       {dialog}
       {editor !== undefined && (
-        <RoomEditor t={t} room={editor} close={() => editRoom(undefined)} ask={ask} path={path} report={report} />
+        <RoomEditor
+          t={t}
+          room={editor}
+          occupants={room.members.filter((p) => p.roomId === editorId).length}
+          close={() => editRoom(undefined)}
+          ask={ask}
+          path={path}
+          report={report}
+        />
       )}
       {copyUrl && <CopyLink t={t} title="inviteCopy" url={copyUrl} close={() => setCopy('')} />}
       <main className="reading groupReading">

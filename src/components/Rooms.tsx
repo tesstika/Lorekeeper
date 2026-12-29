@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { DoorOpen, Edit3, Plus, Trash2, Users } from 'lucide-react'
+import { BookOpen, CookingPot, DoorOpen, Edit3, Feather, MessageSquare, Plus, Trash2, Trees, Users } from 'lucide-react'
 import type { Room } from '../domain/groupPrompt'
 import type { LobbyRoom } from '../domain/state'
 import type { T } from '../i18n'
 import { request } from '../api'
 import { Choice, Icon, Modal } from './Controls'
+import { RitualCrest } from './Codex'
 import type { Ask } from './SceneTools'
 
 export type RoomTools = {
@@ -13,7 +14,7 @@ export type RoomTools = {
   host: boolean
   unread: Record<string, number>
   move: (id: string, memberId?: string) => void
-  edit: (room: LobbyRoom | null) => void
+  edit: (roomId: string | null) => void
 }
 export function roomTitle(room: LobbyRoom, t: T) {
   return room.isDefault && room.name === 'Main hall' ? t('mainHall') : room.name
@@ -49,7 +50,7 @@ export function Rooms({ tools, strip = false }: { tools: RoomTools; strip?: bool
               {!!unread[room.id] && !current && <b className="unread">{unread[room.id]}</b>}
             </button>
             {!strip && open && host && (
-              <Icon title={t('editRoom') + ' · ' + roomTitle(room, t)} onClick={() => edit(room)}>
+              <Icon title={t('editRoom') + ' · ' + roomTitle(room, t)} onClick={() => edit(room.id)}>
                 <Edit3 />
               </Icon>
             )}
@@ -96,8 +97,16 @@ export function MoveSeat({
   )
 }
 
+const suggestions = [
+  ['kitchen', CookingPot],
+  ['library', BookOpen],
+  ['courtyard', Trees],
+  ['study', Feather]
+] as const
+
 export function RoomEditor({
   room,
+  occupants,
   t,
   path,
   close,
@@ -105,6 +114,7 @@ export function RoomEditor({
   report
 }: {
   room: LobbyRoom | null
+  occupants: number
   t: T
   path: string
   close: () => void
@@ -159,18 +169,60 @@ export function RoomEditor({
             {t('cancel')}
           </button>
           <button className="primary" disabled={!name.trim() || busy} onClick={() => save()}>
-            {t(room ? 'save' : 'addRoom')}
+            {room ? t('save') : t('createRoom') + ' ✦'}
           </button>
         </>
       }
     >
+      <RitualCrest />
+      {room && (
+        <div className="roomSummary">
+          <DoorOpen />
+          <div>
+            <strong>{roomTitle(room, t)}</strong>
+            <div className="roomStats">
+              <span>
+                <Users />
+                {t('occupants')} <b>{occupants}</b>
+              </span>
+              <span>
+                <MessageSquare />
+                {t('messageCount')} <b>{room.messageCount}</b>
+              </span>
+              <span className={room.dormant ? '' : 'awake'}>{t(room.dormant ? 'dormant' : 'activeChat')}</span>
+            </div>
+          </div>
+        </div>
+      )}
       <label>
         {t('roomName')}
-        <input autoFocus value={name} maxLength={48} onChange={(e) => setName(e.target.value)} />
+        <input
+          autoFocus
+          placeholder={t('roomNameHint')}
+          value={name}
+          maxLength={48}
+          onChange={(e) => setName(e.target.value)}
+        />
       </label>
+      {!room && (
+        <div className="roomSuggestions">
+          {suggestions.map(([key, Symbol]) => (
+            <button type="button" key={key} aria-pressed={name === t(key)} onClick={() => setName(t(key))}>
+              <Symbol />
+              {t(key)}
+            </button>
+          ))}
+        </div>
+      )}
       <label>
         {t('atmosphere')}
-        <textarea rows={4} value={description} maxLength={512} onChange={(e) => setDescription(e.target.value)} />
+        <textarea
+          placeholder={t('atmosphereHint')}
+          rows={4}
+          value={description}
+          maxLength={512}
+          onChange={(e) => setDescription(e.target.value)}
+        />
       </label>
     </Modal>
   )

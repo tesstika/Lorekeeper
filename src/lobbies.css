@@ -46,7 +46,7 @@
 .gatePanel:has(.joinIdentity){width:min(528px,100%);padding-block:16px}
 .joinIdentity,.joinBasics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
 .joinIdentity label:first-child{grid-column:1/-1}
-.joinBasics textarea,.guestSampling textarea{resize:none}
+.joinBasics textarea,.samplingEditor textarea{resize:none}
 .joinLore{margin-top:14px;border:1px solid var(--line);background:var(--input);border-radius:3px}
 .joinLore summary{padding:10px 12px;color:var(--accent);font-size:13px;cursor:pointer}
 .joinLore[open]{padding-bottom:12px}
@@ -56,9 +56,9 @@
 .soloInspector .guestChoice .field{margin:0}
 .guestChoice .icon{height:36px;border:1px solid var(--line);color:var(--accent)}
 .guestChoice svg{width:15px}
-.guestSampling .twoCol{gap:4px 26px;margin-block:8px 18px}
-.guestSampling .range{min-width:0}
-.guestSampling .range output{color:var(--accent)}
+.samplingEditor .twoCol{gap:4px 26px;margin-block:8px 18px}
+.samplingEditor .range{min-width:0}
+.samplingEditor .range output{color:var(--accent)}
 @media(max-width:470px){.joinBasics{grid-template-columns:1fr}.seatPersona .groupAvatars{gap:5px}}
 
 .seatPersona .groupAvatars{flex-wrap:wrap}
@@ -251,10 +251,28 @@
 .roomAtmosphere{color:var(--paper);font:italic 16px/1.5 var(--serif);text-align:center;margin:15px auto;overflow-wrap:anywhere}
 .sceneResumed{color:var(--secondary);font:500 16px/1.4 var(--serif);padding:18px 0;gap:10px;text-align:center;overflow-wrap:anywhere}
 .sceneResumed:before,.sceneResumed:after{content:'';flex:1;min-width:12px;border-block:1px solid var(--secondary);opacity:.55;height:4px}
-.roomEditor.modal{max-width:460px}
-.roomEditor label{display:grid;gap:6px;margin-bottom:12px;color:var(--paper)}
-.roomEditor textarea{resize:vertical}
-.roomEditor footer .icon{margin-right:auto;color:var(--rose)}
+.roomEditor.modal{max-width:520px}
+.roomEditor label{margin:16px 0 0;color:var(--paper)}
+.roomEditor textarea{resize:none;line-height:1.55}
+.roomEditor footer .icon{margin-right:auto;color:#ff8493}
+.roomEditor footer .icon:hover{background:#ff849315}
+.roomSuggestions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:10px}
+.roomSuggestions button{padding:7px 3px;gap:6px;color:var(--dim);font-size:12px;font-weight:500}
+.roomSuggestions svg,.roomStats svg{height:14px;width:14px;color:var(--secondary)}
+.roomSuggestions button:is(:hover,[aria-pressed=true]){color:var(--accent);border-color:var(--accent-border);background:var(--accent-tint)}
+.roomSummary{display:flex;align-items:center;gap:16px;padding:14px 16px;margin-top:16px;border:1px solid var(--accent-border);background:linear-gradient(110deg,var(--accent-tint),transparent),var(--input)}
+.roomSummary>svg{width:26px;height:26px;color:var(--accent)}
+.roomSummary strong{font:550 21px/1.2 var(--serif);overflow-wrap:anywhere}
+.roomStats,.roomStats span{display:flex;align-items:center;gap:6px}
+.roomStats{margin-top:7px;gap:6px 16px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.roomStats b{font:12px var(--mono);color:var(--text)}
+.roomStats span:last-child:before{content:'◆';font-size:9px}
+.roomStats .awake{color:var(--accent)}
+@media(max-width:500px){
+ .roomSuggestions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .roomSummary{padding:12px;gap:10px}
+ .roomStats{column-gap:10px}
+}
 @media(max-width:600px){
  .roomStrip{gap:4px;padding:6px 10px}
  .roomStrip button{font-size:11px;padding:7px 6px;gap:5px}
