@@ -216,6 +216,7 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
                 ))}
               </div>
             </div>
+            <label htmlFor="lobby-cover">{t('coverImage')}</label>
             <div className="coverField">
               <input
                 ref={file}
@@ -228,7 +229,7 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
                   e.target.value = ''
                 }}
               />
-              <button onClick={() => file.current?.click()} title={t('addCover')}>
+              <button id="lobby-cover" onClick={() => file.current?.click()} title={t('addCover')}>
                 {preview ? (
                   <img alt={t('coverImage')} src={preview} />
                 ) : (
@@ -286,7 +287,7 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
               {t('groupCast')} · {roster.length + humans} / {capacity}
               <button
                 className="link"
-                disabled={!free.length || roster.length + humans >= capacity}
+                disabled={!free.length || roster.length >= 4 || roster.length + humans >= capacity}
                 onClick={() => setRoster([...roster, slot(free[0].id)])}
               >
                 <Plus />
@@ -542,11 +543,12 @@ export function Guest({ code, openStudio }: { code?: string; openStudio?: (code:
             {gate?.banner && <img className="gateBanner" alt="" src={gate.banner} />}
             {code && (
               <small className="sideCaption">
-                {t('invitation')} · {code}　
+                {t('invitation')} · {code}
                 {gate &&
-                  (lang === 'ru'
-                    ? 'Мест: ' + gate.seats + ' / ' + gate.maxParticipants
-                    : gate.seats + ' / ' + gate.maxParticipants + ' seats')}
+                  ' · ' +
+                    (lang === 'ru'
+                      ? 'Мест: ' + gate.seats + ' / ' + gate.maxParticipants
+                      : gate.seats + ' / ' + gate.maxParticipants + ' seats')}
               </small>
             )}
             <h1>{gate?.title || t(code ? 'groupStory' : 'welcome')}</h1>

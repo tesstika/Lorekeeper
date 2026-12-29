@@ -1,6 +1,6 @@
 const pairs={
  editLobby:['Edit lobby','Настроить лобби'],editGroup:['Edit Group Lobby','Настроить групповое лобби'],forgeAction:['Forge lobby ✦','Создать лобби ✦'],
- coverImage:['Lobby cover','Обложка лобби'],addCover:['Upload cover','Загрузить обложку'],smallLobby:['The current cast needs more seats.','Для всех участников нужно больше мест.'],
+ coverImage:['Cover image','Обложка лобби'],addCover:['Upload cover','Загрузить обложку'],smallLobby:['The current cast needs more seats.','Для всех участников нужно больше мест.'],
  optField:['(optional)','(необязательно)'],joinGroup:['Join a Group Lobby','Войти в групповое лобби'],welcome:['Choose your story','Выберите историю'],
  soloRP:['Solo 1-on-1 RP','Игра один на один'],soloIntro:['Choose a character for a private scene on this device.','Выберите персонажа для личной сцены на этом устройстве.'],
  playSolo:['Start solo RP ✦','Начать игру ✦'],newSolo:['New solo chat','Новый диалог'],goGroup:['Switch to Group Lobby','Перейти к лобби'],

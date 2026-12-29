@@ -142,6 +142,7 @@ export async function verifyGroup(browser, name, out) {
       .fill('*The bells of the lower city ring beneath the waves. A single lantern burns in the tower above the tide.*')
     await host.locator('.groupSlot input').first().fill('Follow the ink to the old bridge.')
     await host.locator('.groupSlot input').last().fill('Keep watch over the stairwell.')
+    assert.equal(await host.locator('label[for=lobby-cover]').innerText(), 'Cover image')
     await host.locator('.coverField input').setInputFiles('public/0.webp')
     await host.waitForSelector('.coverField img')
     await host.mouse.move(2, 2)
@@ -157,6 +158,11 @@ export async function verifyGroup(browser, name, out) {
     await guest.locator('.gatePanel input').first().fill('Alex')
     await guest.locator('.gatePanel input').nth(1).fill('Keeper of the tide')
     await guest.locator('.gatePanel input').nth(2).fill('they / them')
+    const invitation = guest.locator('.gatePanel .sideCaption')
+    assert.equal(await invitation.textContent(), `Invitation · ${code} · 3 / 4 seats`)
+    await guest.locator('.gateLang').click()
+    assert.equal(await invitation.textContent(), `Приглашение · ${code} · Мест: 3 / 4`)
+    await guest.locator('.gateLang').click()
     await check(guest, 'gate', 'lobby-guest-join-1440')
     assert.deepEqual(
       await guest
@@ -171,6 +177,15 @@ export async function verifyGroup(browser, name, out) {
     assert.equal(await host.locator('.groupSeat').count(), 4)
     await click('[data-seat="Seren Vale"] .seatEdit')
     await host.waitForSelector('.targetSlot')
+    assert.equal(await host.locator('label[for=lobby-cover]').innerText(), 'Cover image')
+    const addCharacter = host.locator('.forgeRoster .caption button')
+    assert(await addCharacter.isDisabled())
+    assert(
+      await addCharacter.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return Number(style.opacity) < 0.5 && style.cursor === 'not-allowed'
+      })
+    )
     await host.locator('.forgeSetup input').first().fill('The Drowned Observatory · II')
     await host.locator('.toast').waitFor({ state: 'detached' })
     await check(host, 'edit', 'lobby-edit-1440')
