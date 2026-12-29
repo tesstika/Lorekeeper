@@ -8,7 +8,31 @@ import {isTheme,themeIds,themeCatalog} from '../src/domain/themes'
 import {seed,starter} from '../server/seed'
 import {payload} from '../server/providers'
 import {consume,ThinkSplit} from '../server/stream'
-import {labels,modelCount,defaultPersonaLabel} from '../src/i18n'
+import {labels,messageCount,modelCount,defaultPersonaLabel} from '../src/i18n'
+import {parseOllamaReference} from '../src/domain/ollamaRef'
+
+it.each([
+ ['https://ollama.com/library/qwen3:8b/tags?test#hash','qwen3:8b'],
+ ['ollama.com/library/llama3.2/blobs/123','llama3.2'],
+ ['https://ollama.com/huihui_ai/qwen3-abliterated:8b','huihui_ai/qwen3-abliterated:8b'],
+ ['https://huggingface.co/mofosyne/TinyLLama-v0-5M-F16-llamafile','hf.co/mofosyne/TinyLLama-v0-5M-F16-llamafile'],
+ ['huggingface.co/bartowski/Qwen_Qwen3-8B-GGUF/tree/main','hf.co/bartowski/Qwen_Qwen3-8B-GGUF'],
+ ['https://huggingface.co/unsloth/Qwen3-8B-GGUF/blob/main/Qwen3-8B-Q4_K_M.gguf','hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M'],
+ ['hf.co/u/r/resolve/dev/sub/model.iq4_xs.GGUF?download=true','hf.co/u/r:IQ4_XS'],
+ ['hf.co/u/r/blob/main/model.gguf','hf.co/u/r'],
+ ['ollama run llama3.2','llama3.2'],
+ ['  ollama pull "qwen3:8b"  ','qwen3:8b'],
+ ['qwen3:8b','qwen3:8b'],
+ ['hf.co/user/repo:Q4_K_M','hf.co/user/repo:Q4_K_M']
+])('resolves %s for Ollama',(input,tag)=>expect(parseOllamaReference(input)).toBe(tag))
+it.each(['Q5_K_M','Q8_0','Q6_K','F16','BF16'])('recognizes %s in GGUF files',quant=>{
+ expect(parseOllamaReference('hf.co/u/r/blob/main/model-'+quant.toLowerCase()+'-00001-of-00002.gguf')).toBe('hf.co/u/r:'+quant)
+})
+it('formats chronicle message counts',()=>{
+ expect(messageCount(1,'en')).toBe('1 message')
+ expect(messageCount(2,'en')).toBe('2 messages')
+ expect(messageCount(1,'ru')).toBe('Сообщений: 1')
+})
 describe('OpenRouter',()=>{
  it.each(['reasoning','include_reasoning'])('reads %s and stricter limits',parameter=>{
  const m=routerModel({id:'m',supported_parameters:[parameter],context_length:8192,top_provider:{context_length:4096,max_completion_tokens:222}})

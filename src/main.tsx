@@ -3,6 +3,7 @@ import {useState,useLayoutEffect,useRef,useEffect} from 'react'
 import {Plus,BookOpen,Users,ContactRound,Settings2,PanelLeft,PanelLeftClose,Search,Archive,ArchiveRestore,Trash2,Pencil,Globe,Flame,Ellipsis} from 'lucide-react'
 import {useController,useStudio,Studio,type View} from './studio'
 import {load} from './api'
+import {messageCount} from './i18n'
 import {SanctumCanvas} from './components/SanctumCanvas'
 import {Nocturne} from './components/Nocturne'
 import {Inspector} from './components/Inspector'
@@ -19,7 +20,7 @@ function ChroniclePreview({chat}:{chat:Chat}){
  const character=s.characters.find(p=>p.id===chat.character)
  return <div className="chroniclePreview"><Portrait person={character}/><div>
  <span className="sideCaption">{character?.name}</span><h2>{chat.title}</h2>
- <small>{t('turns')} · {chat.messages.length}　{t(chat.archived?'archived':'active')}</small>
+ <small>{messageCount(chat.messages.length,s.language)} · {t(chat.archived?'archived':'activeChat')}</small>
  </div></div>
 }
 function Manage({chat}:{chat:Chat}){

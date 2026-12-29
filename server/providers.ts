@@ -1,6 +1,7 @@
 import {ollamaModel,routerModel,thinkingWire,resolveInstalledOllamaTag,overrideModel,type Model,type Provider} from '../src/domain/capabilities.ts'
 import {normalizeSystemPlacement,prompt,type Message} from '../src/domain/context.ts'
 import {modelKey,type State,type Chat,type Catalog} from '../src/domain/state.ts'
+import {ggufQuant,parseOllamaReference} from '../src/domain/ollamaRef.ts'
 import {frames,consume,type Emit} from './stream.ts'
 import {UpstreamError} from './upstream.ts'
 import type {Storage} from './storage.ts'
@@ -52,7 +53,33 @@ export async function refresh(p:Provider,db:Storage,signal?:AbortSignal){
  }
  return {catalog:db.catalog(),version}
 }
-export async function pull(tag:string,signal:AbortSignal,emit:Emit,db:Storage){
+const preferredQuants=['Q4_K_M','Q5_K_M','Q6_K','Q8_0','Q4_K_S','IQ4_XS','F16']
+async function resolvePullTag(input:string,signal:AbortSignal){
+ const tag=parseOllamaReference(input)
+ if(!tag)throw Error('invalid')
+ const repo=tag.match(/^hf\.co\/([\w-][\w.-]*\/[\w-][\w.-]*)$/)?.[1]
+ if(!repo)return tag
+ let siblings:unknown
+ try{
+ const response=await fetch('https://huggingface.co/api/models/'+repo,{
+ signal:AbortSignal.any([signal,AbortSignal.timeout(8000)]),redirect:'error'
+ })
+ if(!response.ok)return tag
+ siblings=(await response.json()).siblings
+ }catch{
+ signal.throwIfAborted()
+ return tag
+ }
+ if(!Array.isArray(siblings)||siblings.some(file=>typeof file?.rfilename!=='string'))return tag
+ const files:string[]=siblings.map(file=>file.rfilename).filter(file=>/\.gguf$/i.test(file)&&!/mmproj/i.test(file))
+ if(!files.length)throw Error('ggufRequired')
+ const quants=files.map(ggufQuant)
+ const quant=preferredQuants.find(q=>quants.includes(q))??quants[0]
+ return quant?tag+':'+quant:tag
+}
+export async function pull(input:string,signal:AbortSignal,emit:Emit,db:Storage){
+ const tag=await resolvePullTag(input,signal)
+ emit('status',{tag})
  const res=await request('Ollama','/pull','',signal,{model:tag,stream:true})
  let success=false,percent=0
  for await(const f of frames(res)){
@@ -119,16 +146,21 @@ export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit
  const timeout=local?signal:AbortSignal.any([signal,AbortSignal.timeout(600000)])
  const off=m.provider==='OpenRouter'&&plan.mode==='off'
  const attempts:object[]=[body]
- if(off)attempts.push({...body,reasoning:{exclude:true}},{...body,reasoning:undefined})
+ if(off&&'reasoning' in body)attempts.push(
+ {...body,reasoning:{effort:'minimal',exclude:true}},
+ {...body,reasoning:{exclude:true}},
+ {...body,reasoning:undefined}
+ )
  for(const attempt of attempts){
  let res:Response
  try{
  res=await request(m.provider,local?'/chat':'/chat/completions',key,timeout,attempt)
  }catch(e){
  // Retry only before a stream starts. Never duplicate a partial completion.
- if(attempt!==attempts.at(-1)&&e instanceof UpstreamError&&[400,422].includes(e.status)&&/reasoning|effort|thinking|mandatory/i.test(e.message))continue
+ if(attempt!==attempts.at(-1)&&e instanceof UpstreamError&&[400,422].includes(e.status)&&/reasoning|effort|thinking/i.test(e.message))continue
  throw e
  }
+ if(attempt!==body)emit('meta',{kind:'notice',code:'reasoning_forced_hidden'})
  await consume(res,(kind,value)=>{if(!off||kind!=='thought_delta')emit(kind,value)},m.provider,key)
  return
  }

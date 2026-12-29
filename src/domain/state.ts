@@ -10,7 +10,7 @@ export interface Character extends Person {
  scenario?:string;mes_example?:string;first_mes?:string;alternate_greetings?:string[]
  system_prompt?:string;post_history_instructions?:string;original?:Record<string,any>
 }
-export interface Version {text:string;thought?:string;seconds?:number}
+export interface Version {text:string;thought?:string;seconds?:number;reasoningHidden?:boolean}
 export interface Turn extends Version {id:string;role:'assistant'|'user'|'system';images?:string[];variants?:Version[];index?:number}
 export interface Sampling {temperature:number;maxTokens:number;topP:number;topK:number;frequency:number;presence:number;repeat:number;stop:string}
 export interface Preset extends Sampling {id:string;name:string}

@@ -10,6 +10,7 @@ import {Storage,open,seal} from '../server/storage'
 import {appFor} from '../server/main'
 import {ollamaModel} from '../src/domain/capabilities'
 import {generate,refresh} from '../server/providers'
+import {labels} from '../src/i18n'
 import type {State} from '../src/domain/state'
 const cleanup:(()=>void)[]=[]
 afterEach(()=>{vi.unstubAllGlobals();while(cleanup.length)cleanup.pop()!()})
@@ -181,6 +182,57 @@ it.each(['offline','error','truncated'])('rejects %s Ollama pulls without report
  expect(body).not.toMatch(/event: (catalog|done)/)
 })
 
+async function hfPull(tag:string,files?:string[]){
+ const {send,url}=await boot()
+ const original=globalThis.fetch
+ const lookups:string[]=[],models:string[]=[]
+ vi.stubGlobal('fetch',async(input:string,init:RequestInit)=>{
+ if(input.startsWith(url))return original(input,init)
+ if(input.startsWith('https://huggingface.co/')){
+ lookups.push(input)
+ if(!files)throw Error('offline')
+ return Response.json({siblings:files.map(rfilename=>({rfilename}))})
+ }
+ if(input.endsWith('/pull')){
+ models.push(JSON.parse(init.body as string).model)
+ return new Response('{"status":"success"}\n')
+ }
+ return Response.json({version:'1',models:[]})
+ })
+ const body=await (await send('pull',{tag})).text()
+ return {body,lookups,models}
+}
+it.each([
+ {files:['a-Q6_K.gguf','b-Q5_K_M.gguf','sub/c-q4_k_m.GGUF'],quant:'Q4_K_M'},
+ {files:['mmproj-Q4_K_M.gguf','a-Q8_0.gguf','b-Q6_K.gguf'],quant:'Q6_K'},
+ {files:['a-BF16.gguf','b-Q3_K_L.gguf'],quant:'BF16'}
+])('selects and announces $quant before pull progress',async({files,quant})=>{
+ const {body,lookups,models}=await hfPull('https://huggingface.co/owner/repo/tree/main',files)
+ expect(lookups).toEqual(['https://huggingface.co/api/models/owner/repo'])
+ expect(models).toEqual(['hf.co/owner/repo:'+quant])
+ expect(body.startsWith('event: status\ndata: '+JSON.stringify({event:'status',data:{tag:models[0]}}))).toBe(true)
+ expect(body).toContain('event: done')
+})
+it('fails before contacting Ollama when the repository has no GGUF model',async()=>{
+ const repo='mofosyne/TinyLLama-v0-5M-F16-llamafile'
+ const {body,lookups,models}=await hfPull('hf.co/'+repo,['model.llamafile','weights.safetensors'])
+ expect(lookups).toEqual(['https://huggingface.co/api/models/'+repo])
+ expect(models).toEqual([])
+ expect(body).toContain('"event":"error","data":"ggufRequired"')
+ expect(body).not.toContain('event: done')
+ for(const lang of Object.values(labels))expect(lang.ggufRequired).toMatch(/\.gguf.*-GGUF/)
+})
+it('skips metadata for explicit quantizations',async()=>{
+ const explicit=await hfPull('ollama run hf.co/user/repo:Q5_K_M')
+ expect(explicit.lookups).toEqual([])
+ expect(explicit.models).toEqual(['hf.co/user/repo:Q5_K_M'])
+})
+it('passes the normalized repository to Ollama if metadata is unavailable',async()=>{
+ const offline=await hfPull('hf.co/user/repo')
+ expect(offline.lookups).toHaveLength(1)
+ expect(offline.models).toEqual(['hf.co/user/repo'])
+})
+
 async function glm(){
  const {db,url,send}=await boot()
  const {state,revision}=db.snapshot()
@@ -200,12 +252,15 @@ async function glm(){
  return (await send('generate',{chat:'atlas',revision:revision+1})).text()
  }}
 }
-it.each([1,2])('retries %i rejected OpenRouter reasoning parameters in order',async(rejections)=>{
+it.each([0,1,2,3])('retries %i rejected OpenRouter reasoning parameters in order',async(rejections)=>{
  const {requests,run}=await glm()
  const output=await run(n=>n<=rejections?
  Response.json({error:{message:'Provider error',metadata:{raw:'{"error":{"message":"Reasoning is mandatory"}}'}}},{status:n===1?400:422}):
  new Response('data: {"choices":[{"delta":{"reasoning":"private","content":"story"}}]}\n\n'))
- expect(requests.map(r=>r.reasoning)).toEqual([{enabled:false},{exclude:true},undefined].slice(0,rejections+1))
+ expect(requests.map(r=>r.reasoning)).toEqual([{enabled:false},{effort:'minimal',exclude:true},{exclude:true},undefined].slice(0,rejections+1))
+ if(rejections===3)expect(requests[3]).not.toHaveProperty('reasoning')
+ expect(output.match(/"kind":"notice","code":"reasoning_forced_hidden"/g)??[]).toHaveLength(rejections?1:0)
+ if(rejections)expect(output.indexOf('event: meta')).toBeLessThan(output.indexOf('event: delta'))
  expect(requests.every(r=>r.model==='z-ai/glm-5.3-flash')).toBe(true)
  expect(output).toContain('story')
  expect(output).not.toContain('private')
@@ -219,11 +274,20 @@ it.each([400,401,429])('surfaces OpenRouter HTTP %i with detail and no credentia
  expect(output).toContain('Bad request')
  expect(output).not.toContain('test-secret')
 })
-it('stops after three rejections and reports the final error',async()=>{
+it('never retries a reasoning rejection after streaming starts',async()=>{
+ const {requests,run}=await glm()
+ const output=await run(()=>new Response('data: {"choices":[{"delta":{"content":"story"}}]}\n\ndata: {"error":{"code":400,"message":"reasoning rejected"}}\n'))
+ expect(requests).toHaveLength(1)
+ expect(output).toContain('story')
+ expect(output).toContain('event: error')
+ expect(output).not.toContain('reasoning_forced_hidden')
+})
+it('stops after four rejections and reports the final error',async()=>{
  const {requests,run}=await glm()
  const output=await run(n=>Response.json({error:{message:'unsupported effort '+n}},{status:422}))
- expect(requests).toHaveLength(3)
- expect(output).toContain('unsupported effort 3')
+ expect(requests).toHaveLength(4)
+ expect(output).toContain('unsupported effort 4')
+ expect(output).not.toContain('reasoning_forced_hidden')
 })
 it('exposes local models even if Ollama version lookup fails',async()=>{
  const {url,db}=await boot()

@@ -111,7 +111,7 @@ export function appFor(db:Storage){
 function errorCode(e:unknown){
  if(e instanceof UpstreamError)return {detail:e.message}
  const code=e instanceof Error?e.message:''
- return ['invalid','conflict','needKey','needHelper','overflow','noVision','ollamaOffline'].includes(code)?code:code==='http 401'?'needKey':'providerError'
+ return ['invalid','conflict','needKey','needHelper','overflow','noVision','ollamaOffline','ggufRequired'].includes(code)?code:code==='http 401'?'needKey':'providerError'
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const port=Number(process.env.PORT??3000),host=process.argv.includes('--lan')?'0.0.0.0':'127.0.0.1'

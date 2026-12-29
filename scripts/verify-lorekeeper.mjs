@@ -9,11 +9,15 @@ import assert from 'node:assert/strict'
 import {themeCatalog,themeIds} from '../build/src/domain/themes.js'
 import {Storage} from '../build/server/storage.js'
 import {appFor} from '../build/server/main.js'
+import {labels} from '../src/i18n.ts'
 
 const out=resolve('tmp/v2-verify')
 mkdirSync(out,{recursive:true})
 const camou=process.env.CAMOUFOX_PATH||globSync('**/camoufox.exe',{cwd:join(process.env.LOCALAPPDATA||'.','camoufox'),withFileTypes:true}).map(f=>join(f.parentPath,f.name))[0]
 const stats=[],errors=[],external=[],checks=[]
+assert.deepEqual(Object.keys(labels.en),Object.keys(labels.ru))
+for(const lang of Object.values(labels))assert(Object.values(lang).every(value=>value.trim()))
+console.log('EN/RU keys per locale',Object.keys(labels.en).length)
 const sizes=[[1440,900],[768,1024],[390,844]]
 const bundles=globSync('dist/assets/*.{js,css}').map(file=>{const bytes=readFileSync(file);return {file,bytes:bytes.length,gzip:gzipSync(bytes).length}})
 for(const name of ['chromium','camoufox']){
@@ -24,8 +28,10 @@ for(const name of ['chromium','camoufox']){
  await once(server,'listening')
  const url='http://127.0.0.1:'+server.address().port
  let browser,localState='empty',probes=0
+ const ollama=(process.env.OLLAMA_BASE_URL||'http://127.0.0.1:11434').replace(/\/$/,'')+'/api/'
  const realFetch=globalThis.fetch
  globalThis.fetch=async(input,init)=>{
+ if(!input.startsWith(ollama))external.push(input)
  if(localState==='offline')throw Error('offline')
  if(input.endsWith('/tags')){
  probes++
@@ -97,6 +103,15 @@ for(const name of ['chromium','camoufox']){
  }
  for(const [width,height] of sizes){
  await page.setViewportSize({width,height})
+ if(width===390){
+ const {state,revision}=db.snapshot()
+ for(const [i,title] of ['Ashes of Winter','The Glass Harbor','A Knight in Exile','The Last Meridian'].entries()){
+ state.chats.push({...state.chats[0],id:'drawer-'+i,title,character:i%2?'vesper':'rowan'})
+ }
+ db.save(state,revision)
+ await page.reload()
+ await page.waitForSelector('article')
+ }
  await wait(450)
  for(const lang of ['en','ru']){
  console.log(name,width,lang)
@@ -244,11 +259,21 @@ for(const name of ['chromium','camoufox']){
  await wait(280)
  const bounds=await page.evaluate(()=>{
  const box=selector=>{const {top,bottom}=document.querySelector(selector).getBoundingClientRect();return [top,bottom]}
- return {entries:box('.entries'),scene:box('.nocturne'),moon:box('.crescent'),footer:box('.foot')}
+ const nav=[...document.querySelectorAll('.rail nav button')].map(el=>el.getBoundingClientRect())
+ return {entries:box('.entries'),third:box('.entry:nth-child(3)'),scene:box('.nocturne'),moon:box('.crescent'),
+ footer:box('.foot'),navRows:[...new Set(nav.map(r=>r.top))],navColumns:[...new Set(nav.map(r=>r.left))]}
  })
+ assert.equal(bounds.navRows.length,2)
+ assert.equal(bounds.navColumns.length,2)
+ assert(bounds.entries[1]-bounds.entries[0]>=180)
+ assert(bounds.third[1]<=bounds.entries[1])
+ assert.equal(bounds.scene[1]-bounds.scene[0],104)
  assert(bounds.entries[1]<=bounds.scene[0]&&bounds.scene[1]<=bounds.footer[0])
  assert(bounds.moon[0]>=bounds.scene[0]&&bounds.moon[1]<=bounds.scene[1])
- for(const [top,bottom] of Object.values(bounds))assert(top>=0&&bottom>top&&bottom<=viewport)
+ for(const key of ['entries','scene','moon','footer']){
+ const [top,bottom]=bounds[key]
+ assert(top>=0&&bottom>top&&bottom<=viewport)
+ }
  checks.push({name,lang,viewport,bounds})
  if(lang==='en'&&viewport===720)await shot('mobile-sidebar-390')
  }
@@ -288,6 +313,43 @@ for(const name of ['chromium','camoufox']){
  await page.keyboard.press('Escape');await wait(200)
  }
  await nav('settings');await page.waitForSelector('.settings');await checkLayout()
+ const pullInput=page.locator('#ollama input')
+ assert.equal(await pullInput.getAttribute('placeholder'),labels[lang].tag)
+ await pullInput.fill('https://huggingface.co/unsloth/Qwen3-8B-GGUF/blob/main/Qwen3-8B-Q4_K_M.gguf')
+ assert.equal(await page.locator('.pullPreview').innerText(),labels[lang].willPull+' hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M')
+ await checkLayout()
+ if(width===1440&&lang==='en')await shot('settings-resolved-1440')
+ if(width===1440){
+ await pullInput.fill('https://huggingface.co/owner/repo')
+ const upstream=globalThis.fetch
+ const pendingPull=Promise.withResolvers()
+ const requests=[]
+ try{
+ globalThis.fetch=async(input,init)=>{
+ if(input==='https://huggingface.co/api/models/owner/repo'){
+ requests.push(input)
+ return Response.json({siblings:[{rfilename:'model-Q4_K_M.gguf'}]})
+ }
+ if(input===ollama+'pull'){
+ requests.push(JSON.parse(init.body).model)
+ return pendingPull.promise
+ }
+ return upstream(input,init)
+ }
+ await click('.pullRow button')
+ await page.getByText(labels[lang].pulling+' hf.co/owner/repo:Q4_K_M',{exact:true}).waitFor()
+ assert.deepEqual(requests,['https://huggingface.co/api/models/owner/repo','hf.co/owner/repo:Q4_K_M'])
+ }finally{
+ pendingPull.resolve(new Response('{"status":"success"}\n'))
+ globalThis.fetch=upstream
+ }
+ await page.waitForSelector('.pullRow button:enabled')
+ }
+ await pullInput.fill('qwen3:8b')
+ assert.equal(await page.locator('.pullPreview').count(),0)
+ await pullInput.fill('')
+ await pullInput.blur()
+ await page.locator('.pageBody').evaluate(e=>e.scrollTop=0)
  const grid=await page.locator('.themeSwatch').evaluateAll(nodes=>nodes.map(el=>{
  const {top,left,width}=el.getBoundingClientRect()
  return [Math.round(top),Math.round(left),Math.round(width)]
@@ -348,6 +410,7 @@ for(const name of ['chromium','camoufox']){
  // Exercise real UI transitions and local SSE with a disposable library and fake Ollama.
  await page.setViewportSize({width:1440,height:900})
  const fixture=db.snapshot()
+ fixture.state.chats=fixture.state.chats.filter(c=>!c.id.startsWith('drawer-'))
  fixture.state.language='en'
  fixture.state.caption=true
  db.save(fixture.state,fixture.revision)
@@ -382,8 +445,10 @@ for(const name of ['chromium','camoufox']){
  assert.equal(!!db.snapshot().state.chats[0].archived,archived)
  }
  await click(manage)
+ assert.equal(await page.locator('.chroniclePreview small').innerText(),'1 message · Active')
  await shot('modal-manage-chronicle-1440')
  await click('.modalFoot .icon')
+ assert.equal(await page.locator('.chroniclePreview small').innerText(),'1 message · Active')
  await shot('modal-delete-chronicle-1440')
  await click('.modalFoot .danger')
  await page.waitForSelector('body>canvas',{state:'attached'})
@@ -412,7 +477,7 @@ for(const name of ['chromium','camoufox']){
  }
  await page.route('**/api/generate',route=>{
  sends++
- return route.fulfill({contentType:'text/event-stream',body:'data: {"event":"delta","data":"test reply"}\n\ndata: {"event":"done","data":true}\n\n'})
+ return route.fulfill({contentType:'text/event-stream',body:'data: {"event":"meta","data":{"kind":"notice","code":"reasoning_forced_hidden"}}\n\ndata: {"event":"delta","data":"test reply"}\n\ndata: {"event":"done","data":true}\n\n'})
  })
  await nav('settings')
  await click('[data-action=moondream]')
@@ -440,6 +505,7 @@ for(const name of ['chromium','camoufox']){
  await click('.tools .primary')
  await click('.modalFoot .primary')
  await page.getByText('test reply',{exact:true}).waitFor()
+ assert.equal(await page.locator('.reasoningHint').innerText(),labels.en.reasoningHidden)
  assert.equal(sends,1)
  await wait(1200)
  assert.equal(await timers(),baseline)

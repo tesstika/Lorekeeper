@@ -35,7 +35,7 @@ function Edit({turn}:{turn:Turn}){
  const [text,set]=useState(version(turn).text)
  const isUser=turn.role==='user'
  return <Modal className="editTurn" title={t('editTurn')} footer={<>
- <button type="button" onClick={()=>show(null)}>{t('cancel')}</button>
+ <button type="button" className="ghost" onClick={()=>show(null)}>{t('cancel')}</button>
  <button type="button" className={isUser?'':'primary'} disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,false)}}>{t('save')}</button>
  {isUser&&<button type="button" className="primary" disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,true)}}><RefreshCw/>{t('saveAndRegen')}</button>}
  </>}>
@@ -85,7 +85,8 @@ function Message({turn,live=false}:{turn:Turn;live?:boolean}){
  <div className="erasePreview"><Speaker turn={turn}/><div className="quoteExcerpt"><Prose text={v.text||t('image')}/></div></div>
  </Confirm>)}><Trash2/></Icon>
  </div>}</div>
- {(v.thought||live&&!v.text)&&<Veil value={v} live={live&&!v.text}/>}
+ {v.reasoningHidden?<small className="reasoningHint" role="status">{t('reasoningHidden')}</small>:
+ (v.thought||live&&!v.text)&&<Veil value={v} live={live&&!v.text}/>}
  <Prose text={v.text}/><Images images={turn.images}/>
  {n>1&&<div className="variants"><Icon title={t('previous')} onClick={()=>select(index-1)}><ChevronLeft/></Icon>{index+1} / {n}<Icon title={t('next')} onClick={()=>select(index+1)}><ChevronRight/></Icon></div>}
  </div></article>

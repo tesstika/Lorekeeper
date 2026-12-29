@@ -108,6 +108,7 @@ export function useController(initial:Snapshot){
  display()
  try{
  await stream('generate',{chat:c.id,regenerate},(event,data)=>{
+ if(event==='meta'&&data.kind==='notice'&&data.code==='reasoning_forced_hidden')reply.reasoningHidden=true
  if(event==='thought_delta')reply.thought=(reply.thought??'')+data
  if(event==='delta'){
  if(!reply.text)reply.seconds=+((performance.now()-start)/1000).toFixed(1)

@@ -37,6 +37,8 @@ svg{width:17px;height:17px;flex-shrink:0;stroke-width:1.6}
 .icon,.link,.tabs button,nav button,.entry button,.veil button,.foot button,.compact,.images button,.tagChip button{border:0;background:transparent}
 .icon{padding:7px;color:var(--dim);flex-shrink:0}
 .icon:hover{background:#ffffff0b}
+.ghost{border:0;background:transparent;color:var(--dim)}
+.ghost:hover{background:var(--hover);color:var(--text)}
 .link{color:var(--accent);padding:6px 0;font-size:12px}
 .link:hover{color:white;background:transparent}
 .primary{background:var(--accent);color:var(--primary-ink);border:1px solid var(--primary-border);font-weight:700}
@@ -175,6 +177,8 @@ article+article{border-top:1px solid var(--line)}
 .prose table{display:block;overflow:auto}
 .prose a{color:var(--accent)}
 .veil{margin:4px 0 13px;background:var(--veil);border:1px solid var(--accent-border);border-radius:3px}
+.reasoningHint,.pullPreview{display:block;color:var(--dim);font:500 12px/1.5 'Manrope Variable',sans-serif;margin-bottom:8px}
+.pullPreview bdi{font:11px var(--mono);overflow-wrap:anywhere;color:var(--paper)}
 .veil button{width:100%;justify-content:flex-start;font-size:12px;padding:8px 11px;gap:9px;color:var(--accent)}
 .veil button svg:last-child{margin-left:auto}
 .veil>div{height:0;overflow:hidden}
@@ -429,6 +433,16 @@ article+article{border-top:1px solid var(--line)}
  .left .start{transform:none}.left .shade{display:block}.center{grid-column:2}
  .pageBody{padding:22px}.settings{gap:15px}.section{padding:17px}
 }
+@media(max-width:900px){
+ .rail nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ .rail nav button{gap:7px;padding:10px 8px;font-size:12px;min-height:40px}
+ .rail nav svg{width:16px;height:16px}
+ .library{padding-top:10px}
+ .library .primary{margin-bottom:8px}
+ .library .tabs{margin:3px 0 5px}
+ .nocturne{height:104px}
+ .nocturne .mountains{transform:scaleX(1.76)}
+}
 @media(max-width:820px){
  .studioGrid,.twoCol,.ritualFields,.ritual .generationFields{grid-template-columns:1fr}
  .studioTabs{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -461,7 +475,8 @@ article+article{border-top:1px solid var(--line)}
  .ritualMeta{padding:9px}
  .ritualMeta b{font-size:14px}
  .modalFoot .tokenBadge{flex-basis:100%}
- .nocturne{height:clamp(118px,16dvh,136px)}
+ .pullRow.inline input:not([type=file]){flex-basis:100%}
+ .pullRow button{width:100%}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 :root[data-motion=off] *{transition:none!important;animation:none!important}

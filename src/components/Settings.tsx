@@ -9,11 +9,14 @@ import {efforts,providers,type Provider,type Mode,type Override} from '../domain
 import {Choice,Range,Icon,Modal,Confirm} from './Controls'
 import {modelOptions} from './Inspector'
 import {modelCount,type Key} from '../i18n'
+import {parseOllamaReference} from '../domain/ollamaRef'
 const curated=['hf.co/BeaverAI/Rocinante-XL-16B-v1b-GGUF:Q4_K_M','hf.co/jwhisenhunt/Cydonia-24B-v4.3-absolute-heresy-Q4_K_M-GGUF','hf.co/Bluerosesbutterfly/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed.i1-Q4_K_M','qwen3:8b','moondream']
 function ProviderPanel({p}:{p:Provider}){
  const {t,s,snapshot,setSnapshot,error,setNotice,localStatus,localIssue,applyLocal}=useStudio()
  const [key,setKey]=useState(''),[busy,setBusy]=useState(false),[tag,setTag]=useState(''),[progress,report]=useState('')
  const local=p==='Ollama',configured=snapshot.keys.includes(p)
+ const [pulling,setPulling]=useState('')
+ const resolved=parseOllamaReference(tag)
  async function save(value:string){
  try{
  await api('key',{p,key:value})
@@ -29,18 +32,25 @@ function ProviderPanel({p}:{p:Provider}){
  }
  try{
  if(pull)await stream('pull',{tag},(event,data)=>{
+ if(event==='status')setPulling(data.tag)
  if(event==='progress')report(t('pull')+' · '+data.percent+'%')
  if(event==='catalog')apply(data)
  })
  else apply(await api('refresh',{p}))
  report(t('connected'))
- }catch(e){error(e);report('')}finally{setBusy(false)}
+ }catch(e){error(e);report('')}finally{setBusy(false);setPulling('')}
  }
  return <div className="provider" id={local?'ollama':undefined}><div className="inline"><h3>{p}</h3><small className={local||configured?'status ok':'status'}>{local?t('keyless')+(snapshot.version?' · v'+snapshot.version:''):configured?t('configured'):t('notSet')}</small></div>
  {!local?<div className="inline"><input aria-label={p+' '+t('key')} autoComplete="new-password" type="password" placeholder={t('key')} value={key} onChange={e=>setKey(e.target.value)}/><button disabled={!key.trim()} onClick={()=>save(key)}>{t('save')}</button>{configured&&<Icon title={t('remove')} onClick={()=>save('')}><Trash2/></Icon>}</div>:<>
  {localStatus==='offline'&&<p className="warning">{localIssue||t('ollamaOffline')}</p>}
- <Choice label={t('curatedModels')} options={curated} value={tag} onChange={setTag}/>
- <div className="inline"><input aria-label={t('tag')} value={tag} placeholder={t('tag')} onChange={e=>setTag(e.target.value)}/><button disabled={busy||!tag.trim()} onClick={()=>refresh(true)}><Download/>{t('pull')}</button></div></>}
+ <Choice label={t('curatedModels')} options={curated} value={curated.includes(tag)?tag:''} onChange={setTag}/>
+ <div className="inline pullRow">
+ <input aria-label={t('tag')} value={tag} placeholder={t('tag')} onChange={e=>setTag(e.target.value)}/>
+ <button disabled={busy||!resolved} onClick={()=>refresh(true)}><Download/>{t('pull')}</button>
+ </div>
+ {(pulling||resolved&&resolved!==tag)&&<small className="pullPreview" role="status">
+ {t(pulling?'pulling':'willPull')} <bdi>{pulling||resolved}</bdi>
+ </small>}</>}
  <div className="inline"><button className="link" disabled={busy} onClick={()=>refresh()}><RefreshCw/>{t('refresh')}</button><small>{progress||modelCount(snapshot.catalog[p].length,s.language)}</small></div></div>
 }
 function Overrides(){
