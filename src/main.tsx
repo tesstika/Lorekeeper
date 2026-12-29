@@ -6,7 +6,7 @@ import {load} from './api'
 import {SanctumCanvas} from './components/SanctumCanvas'
 import {Inspector} from './components/Inspector'
 import {Reading} from './components/Reading'
-import {Codex,PickCharacter} from './components/Codex'
+import {Codex,CodexActions,PickCharacter} from './components/Codex'
 import {Settings,Language} from './components/Settings'
 import {Icon,Modal,Portrait,Confirm} from './components/Controls'
 import {reveal} from './motion/choreography'
@@ -54,7 +54,7 @@ function Layout(){
  return <><SanctumCanvas ambience={s.ambience} intensity={s.intensity} phase={pending?.phase||'idle'}/>
  <div className={'studio '+(left?'left ':'')+(reading&&right?'right':'')}>
  <div className="side start" inert={!left}><Rail/></div>
- <div className="center" ref={ref}>{reading?<Reading/>:<main className="page"><header>{!left&&<Icon title={t('navigation')} onClick={()=>setLeft(true)}><PanelLeft/></Icon>}<h1>{t(view==='characters'?'codex':view)}</h1></header>
+ <div className="center" ref={ref}>{reading?<Reading/>:<main className="page"><header>{!left&&<Icon title={t('navigation')} onClick={()=>setLeft(true)}><PanelLeft/></Icon>}<h1>{t(view==='characters'?'codex':view)}</h1>{(view==='characters'||view==='personas')&&<CodexActions/>}</header>
  <div className="pageBody" key={view}>{view==='chronicles'?<button className="primary" onClick={()=>show(<PickCharacter/>)}><Plus/>{t('newChat')}</button>:view==='settings'?<Settings/>:<Codex/>}</div></main>}</div>
  <div className="side end" inert={!reading||!right}>{reading&&<Inspector/>}</div>
  <div className="shade" onClick={()=>{if(innerWidth<1000)setLeft(false);if(innerWidth<1200)setRight(false)}}/>

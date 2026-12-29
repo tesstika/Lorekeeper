@@ -6,12 +6,12 @@ import {ambience,createId,defaults,type Preset,type State} from '../domain/state
 import {efforts,providers,type Provider,type Mode,type Override} from '../domain/capabilities'
 import {Choice,Range,Icon,Modal,Confirm,type Option} from './Controls'
 import {modelOptions} from './Inspector'
-import type {Key} from '../i18n'
+import {modelCount} from '../i18n'
 const curated=['hf.co/BeaverAI/Rocinante-XL-16B-v1b-GGUF:Q4_K_M','hf.co/jwhisenhunt/Cydonia-24B-v4.3-absolute-heresy-Q4_K_M-GGUF','hf.co/Bluerosesbutterfly/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed.i1-Q4_K_M','qwen3:8b','moondream']
 function ProviderPanel({p}:{p:Provider}){
- const {t,snapshot,setSnapshot,error,setNotice}=useStudio()
+ const {t,s,snapshot,setSnapshot,error,setNotice}=useStudio()
  const [key,setKey]=useState(''),[busy,setBusy]=useState(false),[tag,setTag]=useState(''),[progress,report]=useState('')
- const local=p==='Ollama'
+ const local=p==='Ollama',configured=snapshot.keys.includes(p)
  async function save(value:string){
  try{
  await api('key',{p,key:value})
@@ -31,18 +31,18 @@ function ProviderPanel({p}:{p:Provider}){
  report(t('connected'))
  }catch(e){error(e);report('')}finally{setBusy(false)}
  }
- return <div className="provider"><div className="inline"><h3>{p}</h3><small>{local?t('keyless')+(snapshot.version?' · v'+snapshot.version:''):snapshot.keys.includes(p)?t('configured'):t('key')}</small></div>
- {!local?<div className="inline"><input aria-label={p+' '+t('key')} autoComplete="new-password" type="password" placeholder={t('key')} value={key} onChange={e=>setKey(e.target.value)}/><button disabled={!key.trim()} onClick={()=>save(key)}>{t('save')}</button>{snapshot.keys.includes(p)&&<Icon title={t('remove')} onClick={()=>save('')}><Trash2/></Icon>}</div>:<>
- <Choice label={t('model')} options={curated} value={tag} onChange={setTag}/>
+ return <div className="provider"><div className="inline"><h3>{p}</h3><small className={local||configured?'status ok':'status'}>{local?t('keyless')+(snapshot.version?' · v'+snapshot.version:''):configured?t('configured'):t('notSet')}</small></div>
+ {!local?<div className="inline"><input aria-label={p+' '+t('key')} autoComplete="new-password" type="password" placeholder={t('key')} value={key} onChange={e=>setKey(e.target.value)}/><button disabled={!key.trim()} onClick={()=>save(key)}>{t('save')}</button>{configured&&<Icon title={t('remove')} onClick={()=>save('')}><Trash2/></Icon>}</div>:<>
+ <Choice label={t('curatedModels')} options={curated} value={tag} onChange={setTag}/>
  <div className="inline"><input aria-label={t('tag')} value={tag} placeholder={t('tag')} onChange={e=>setTag(e.target.value)}/><button disabled={busy||!tag.trim()} onClick={()=>refresh(true)}><Download/>{t('pull')}</button></div></>}
- <div className="inline"><button className="link" disabled={busy} onClick={()=>refresh()}><RefreshCw/>{t('refresh')}</button><small>{progress||t('models')+' · '+snapshot.catalog[p].length}</small></div></div>
+ <div className="inline"><button className="link" disabled={busy} onClick={()=>refresh()}><RefreshCw/>{t('refresh')}</button><small>{progress||modelCount(snapshot.catalog[p].length,s.language)}</small></div></div>
 }
 function Overrides(){
  const {t,s,c,snapshot,update}=useStudio()
  const [p,provider]=useState<Provider>(c?.provider??'UnoRouter'),[id,model]=useState(c?.model??'')
  const key=p+'/'+id,o=s.overrides[key]??{},list=snapshot.catalog[p]
  function save(v:Override){update(d=>{d.overrides[key]={...o,...v}})}
- return <><h3>{t('overrides')}</h3>
+ return <><h3 className="subhead">{t('overrides')}</h3>
  <Choice label={t('provider')} options={[...providers]} value={p} onChange={v=>{provider(v as Provider);model(snapshot.catalog[v as Provider][0]?.id??'')}}/>
  <Choice label={t('model')} options={modelOptions(list,t)} search value={id} onChange={model}/>
  {id&&<div className="override"><label>{t('context')}<input type="number" min={1} placeholder={String(list.find(m=>m.id===id)?.contextLength??'')} value={o.contextLength??''} onChange={e=>save({contextLength:Math.max(0,+e.target.value)||undefined})}/></label>
@@ -67,14 +67,14 @@ export function Settings(){
  const patch=(changes:Partial<State>)=>update(d=>Object.assign(d,changes))
  const options:Mode[]=['auto','off','on',...efforts,'budget']
  async function importOld(){
- try{await flush();const count=await api('import/lorekeeper-old',{});alert(t('imported')+' · '+count);location.reload()}catch(e){error(e)}
+ try{await flush();const count=await api('import/lorekeeper-old',{});show(<Modal title={t('importOld')}><p>{t('imported')} · {count}</p><footer><button className="primary" onClick={()=>location.reload()}>{t('ready')}</button></footer></Modal>)}catch(e){error(e)}
  }
  const installed=snapshot.catalog.Ollama.some(m=>m.id.split(':')[0]==='moondream')
  return <div className="settings"><div>
  <section className="section"><h2><Monitor/>{t('display')}</h2>
  <Language/><Choice label={t('ambience')} value={s.ambience} options={ambience.map(v=>[v,t(v)])} onChange={v=>patch({ambience:v as State['ambience']})}/>
- <Range label={t('intensity')} max={100} value={s.intensity} onChange={intensity=>patch({intensity})}/>
- <Range label={t('scale')+' (%)'} min={80} max={140} step={5} value={s.scale} onChange={scale=>patch({scale})}/>
+ <Range label={t('intensity')} max={100} value={s.intensity} display={s.intensity+'%'} onChange={intensity=>patch({intensity})}/>
+ <Range label={t('scale')} min={80} max={140} step={5} value={s.scale} display={s.scale+'%'} onChange={scale=>patch({scale})}/>
  <Choice label={t('shortcut')} value={s.ctrl?'Ctrl + Enter':'Enter'} options={['Enter','Ctrl + Enter']} onChange={v=>patch({ctrl:v!=='Enter'})}/></section>
  <section className="section"><h2><Brain/>{t('thinkingSettings')}</h2>
  <Choice label={t('mode')} value={s.mode} options={options.map(v=>[v,t(v)])} onChange={v=>patch({mode:v as Mode})}/>
@@ -84,7 +84,7 @@ export function Settings(){
  <label className="check"><input type="checkbox" checked={s.caption} onChange={e=>patch({caption:e.target.checked})}/>Moondream2 · {t(installed?'installed':'notInstalled')}</label>
  <label>{t('captionPrompt')}<textarea value={s.captionPrompt} onChange={e=>patch({captionPrompt:e.target.value})}/></label></section></div>
  <div><section className="section"><h2><KeyRound/>{t('providers')}</h2>{providers.map(p=><ProviderPanel p={p} key={p}/>)}</section>
- <section className="section"><h2><SlidersHorizontal/>{t('presets')}</h2>{s.presets.map(p=><div className="inline" key={p.id}><span>{p.name}</span><Icon title={t('edit')} onClick={()=>show(<PresetForm initial={p}/>)}><Pencil/></Icon><Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>update(d=>{d.presets=d.presets.filter(x=>x.id!==p.id);d.chats.forEach(c=>{if(c.preset===p.id)c.preset=''})})}/>)}><Trash2/></Icon></div>)}
+ <section className="section"><h2><SlidersHorizontal/>{t('presets')}</h2>{s.presets.map(p=><div className="presetRow inline" key={p.id}><span>{p.name}</span><Icon title={t('edit')} onClick={()=>show(<PresetForm initial={p}/>)}><Pencil/></Icon><Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>update(d=>{d.presets=d.presets.filter(x=>x.id!==p.id);d.chats.forEach(c=>{if(c.preset===p.id)c.preset=''})})}/>)}><Trash2/></Icon></div>)}
  <button className="link" onClick={()=>show(<PresetForm initial={{...defaults,id:createId(),name:''}}/>)}><Plus/>{t('create')}</button>
  <label>{t('template')}<textarea rows={9} value={s.template} onChange={e=>patch({template:e.target.value})}/></label></section>
  <section className="section"><h2><BookOpen/>{t('local')}</h2><button onClick={importOld}><Download/>{t('importOld')}</button></section></div></div>

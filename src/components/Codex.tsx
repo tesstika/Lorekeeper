@@ -57,14 +57,18 @@ function Card({p,persona}:{p:Character;persona:boolean}){
  else{d.characters=d.characters.filter(x=>x.id!==p.id);d.chats=d.chats.filter(c=>c.character!==p.id)}
  })}/>)}><Trash2/></Icon></footer></div>
 }
-export function Codex(){
- const {t,s,view,error,show}=useStudio()
+export function CodexActions(){
+ const {t,view,error,show}=useStudio()
  const persona=view==='personas',file=useRef<HTMLInputElement>(null)
- return <><div className="toolbar">
+ return <div className="toolbar">
  {!persona&&<><input type="file" hidden ref={file} accept=".png,.json" onChange={async e=>{
  const f=e.target.files?.[0];e.target.value=''
  if(f)try{show(<Editor initial={await api('card',f)} persona={false}/>)}catch(e){error(e)}
  }}/><button onClick={()=>file.current?.click()}><Upload/>{t('import')}</button></>}
  <button className="primary" onClick={()=>show(<Editor initial={{id:createId(),name:'',description:''}} persona={persona}/>)}><Plus/>{t('create')}</button></div>
- <div className="cards">{(persona?s.personas:s.characters).map(p=><Card p={p} key={p.id} persona={persona}/>)}</div></>
+}
+export function Codex(){
+ const {s,view}=useStudio()
+ const persona=view==='personas'
+ return <div className="cards">{(persona?s.personas:s.characters).map(p=><Card p={p} key={p.id} persona={persona}/>)}</div>
 }

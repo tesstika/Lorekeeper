@@ -10,14 +10,14 @@ export function Icon({title,children,...rest}:ButtonHTMLAttributes<HTMLButtonEle
 export function Portrait({person}:{person?:Person}){
  return <img className="avatar" alt="" src={person?.avatar||'/mark.svg'}/>
 }
-export function Field({label,children}:{label:string;children:ReactNode}){
- return <div className="field"><span>{label}</span>{children}</div>
+export function Field({label,stacked=false,children}:{label:string;stacked?:boolean;children:ReactNode}){
+ return <div className={'field'+(stacked?' stacked':'')}><span>{label}</span>{children}</div>
 }
-export function Range({label,value,min=0,max,step=1,onChange}:{label:string;value:number;min?:number;max:number;step?:number;onChange:(v:number)=>void}){
- return <label className="range"><span>{label}<output>{value}</output></span><input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(+e.target.value)}/></label>
+export function Range({label,value,min=0,max,step=1,display,onChange}:{label:string;value:number;min?:number;max:number;step?:number;display?:string;onChange:(v:number)=>void}){
+ return <label className="range"><span>{label}<output>{display??value}</output></span><input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(+e.target.value)}/></label>
 }
 export type Option=string|[string,string,string?]
-export function Choice({label,value,options,onChange,search=false,compact=false}:{label:string;value:string;options:Option[];onChange:(v:string)=>void;search?:boolean;compact?:boolean}){
+export function Choice({label,value,options,onChange,search=false,compact=false,stacked=false}:{label:string;value:string;options:Option[];onChange:(v:string)=>void;search?:boolean;compact?:boolean;stacked?:boolean}){
  const {t}=useStudio()
  const [open,toggle]=useState(false),[query,filter]=useState(''),[index,setIndex]=useState(0)
  const anchor=useRef<HTMLButtonElement>(null),menu=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null)
@@ -57,7 +57,7 @@ export function Choice({label,value,options,onChange,search=false,compact=false}
  const popup=open&&createPortal(<div ref={menu} className="options" onKeyDown={key}>{search&&<div className="search"><Search/><input ref={input} aria-label={t('find')} value={query} placeholder={t('find')} onChange={e=>{filter(e.target.value);setIndex(0)}}/></div>}<div id={id} role="listbox" aria-label={label}>
  {items.map(([v,name,tag],i)=><div key={v} id={id+i} role="option" aria-selected={value===v} className={index===i?'hot':''} onPointerDown={e=>e.preventDefault()} onClick={()=>choose(i)}><span>{name}{tag&&<small>{tag}</small>}</span>{value===v&&<Check/>}</div>)}
  {!items.length&&<p>{t('noMatches')}</p>}</div></div>,document.body)
- return <>{compact?control:<Field label={label}>{control}</Field>}{popup}</>
+ return <>{compact?control:<Field label={label} stacked={stacked}>{control}</Field>}{popup}</>
 }
 export function Modal({title,children}:{title:string;children:ReactNode}){
  const {t,show}=useStudio()

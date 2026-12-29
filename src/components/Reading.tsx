@@ -1,5 +1,5 @@
 import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {CheckCheck,ChevronDown,ChevronLeft,ChevronRight,Copy,Edit3,RefreshCw,Trash2,ImagePlus,SendHorizontal,Square,Brain,Eye,PanelRight,PanelLeft,FileText,X,Sparkles} from 'lucide-react'
+import {ChevronDown,ChevronLeft,ChevronRight,Copy,Edit3,RefreshCw,Trash2,ImagePlus,SendHorizontal,Square,Brain,Eye,PanelRight,PanelLeft,FileText,X,Sparkles} from 'lucide-react'
 import {Marked} from 'marked'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/core'
@@ -76,7 +76,6 @@ function Message({turn,live=false}:{turn:Turn;live?:boolean}){
  {(v.thought||live&&!v.text)&&<Veil value={v} live={live&&!v.text}/>}
  <Prose text={v.text}/><Images images={turn.images}/>
  {n>1&&<div className="variants"><Icon title={t('previous')} onClick={()=>select(index-1)}><ChevronLeft/></Icon>{index+1} / {n}<Icon title={t('next')} onClick={()=>select(index+1)}><ChevronRight/></Icon></div>}
- {!live&&turn.role==='assistant'&&turn.id===c.messages.at(-1)?.id&&<div className="seal"><CheckCheck/>{t('delivered')}</div>}
  </div></article>
 }
 function Composer(){
@@ -98,24 +97,43 @@ function Composer(){
  <div className="tools"><input type="file" accept="image/*" hidden multiple ref={input} onChange={e=>{void upload([...e.target.files??[]]);e.target.value=''}}/>
  <Icon title={t('attach')} onClick={()=>input.current?.click()}><ImagePlus/></Icon>
  <div className="quick"><Brain/><ModeSelect compact/></div>
- <small>{loading?t('loading'):s.ctrl?'Ctrl + Enter':'Enter'}</small>
+ <kbd className="hint">{loading?t('loading'):(s.ctrl?'Ctrl + Enter':'Enter')+' ↵'}</kbd>
  <button className="primary" disabled={!pending&&(!model.id||loading||(!text.trim()&&!images.length))} onClick={pending?stop:submit}>{pending?<><Square/>{t('stop')}</>:<>{t('send')}<SendHorizontal/></>}</button></div>
  </div></div>
 }
 export function Reading(){
  const {c,t,char,model,show,pending,left,setLeft,right,setRight}=useStudio()
- const scroll=useRef<HTMLDivElement>(null),pinned=useRef(true)
+ const scroll=useRef<HTMLDivElement>(null),timeline=useRef<HTMLDivElement>(null),pinned=useRef(true),dims=useRef({h:0,sh:0})
  const active=pending?.chat===c.id?pending:null
  useLayoutEffect(()=>{pinned.current=true},[c.id])
- useLayoutEffect(()=>{const el=scroll.current!;if(pinned.current)el.scrollTop=el.scrollHeight},[c.id,c.messages.length,active?.reply.text,active?.reply.thought])
+ useLayoutEffect(()=>{
+ const el=scroll.current!
+ if(pinned.current)el.scrollTop=el.scrollHeight
+ dims.current={h:el.clientHeight,sh:el.scrollHeight}
+ },[c.id,c.messages.length,active?.reply.text,active?.reply.thought])
+ useEffect(()=>{
+ const el=scroll.current!,inner=timeline.current!
+ const sync=()=>{
+ if(pinned.current)el.scrollTop=el.scrollHeight
+ dims.current={h:el.clientHeight,sh:el.scrollHeight}
+ }
+ const ro=new ResizeObserver(sync)
+ ro.observe(el);ro.observe(inner)
+ void document.fonts?.ready.then(sync)
+ return ()=>ro.disconnect()
+ },[c.id])
  return <main className="reading"><header>
  {!left&&<Icon title={t('navigation')} onClick={()=>setLeft(true)}><PanelLeft/></Icon>}
  <Portrait person={char}/><div className="headline"><h2>{char?.name}</h2><div className="metadata"><span>{model.id.split('/').pop()||t('select')}</span><small>{abbreviated(model.contextLength)}</small>{model.supportsThinking&&<small><Brain/>{t('thinking')}</small>}{model.supportsVision&&<small><Eye/>{t('vision')}</small>}</div></div>
- <Icon title={t('preview')} onClick={()=>show(<Preview/>)}><FileText/></Icon>
- <Icon title={t('inspector')} onClick={()=>setRight(!right)}><PanelRight/></Icon>
+ <Icon data-action="preview" title={t('preview')} onClick={()=>show(<Preview/>)}><FileText/></Icon>
+ {!right&&<Icon data-action="inspector" title={t('inspector')} onClick={()=>setRight(true)}><PanelRight/></Icon>}
  </header>
- <div className="scroll" ref={scroll} onScroll={e=>{const el=e.currentTarget;pinned.current=el.scrollHeight-el.scrollTop-el.clientHeight<60}}>
- <div className="timeline"><div className="chapter"><span>✦</span>{c.title}<span>✦</span></div>
+ <div className="scroll" ref={scroll} onScroll={e=>{
+ const el=e.currentTarget
+ if(el.clientHeight===dims.current.h&&el.scrollHeight===dims.current.sh)pinned.current=el.scrollHeight-el.scrollTop-el.clientHeight<60
+ else{dims.current={h:el.clientHeight,sh:el.scrollHeight};if(pinned.current)el.scrollTop=el.scrollHeight}
+ }}>
+ <div className="timeline" ref={timeline}><div className="chapter"><span>✦</span>{c.title}<span>✦</span></div>
  {c.messages.map(m=>active?.regenerate===m.id?<Message key="regen" live turn={{...active.reply,id:'pending',role:'assistant'}}/>:<Message key={m.id} turn={m}/>)}
  {active&&!active.regenerate&&<Message live turn={{...active.reply,id:'pending',role:'assistant'}}/>}
  </div></div><Composer key={c.id}/></main>

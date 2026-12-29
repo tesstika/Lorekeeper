@@ -5,7 +5,7 @@ import {identity,modelKey} from '../src/domain/state'
 import {seed,starter} from '../server/seed'
 import {payload} from '../server/providers'
 import {consume,ThinkSplit} from '../server/stream'
-import {labels} from '../src/i18n'
+import {labels,modelCount} from '../src/i18n'
 describe('OpenRouter',()=>{
  it.each(['reasoning','include_reasoning'])('reads %s and stricter limits',parameter=>{
  const m=routerModel({id:'m',supported_parameters:[parameter],context_length:8192,top_provider:{context_length:4096,max_completion_tokens:222}})
@@ -105,4 +105,13 @@ describe('context',()=>{
 it('EN and RU keys are identical and populated',()=>{
  expect(Object.keys(labels.en)).toEqual(Object.keys(labels.ru))
  for(const lang of Object.values(labels))for(const value of Object.values(lang))expect(value.trim().length).toBeGreaterThan(0)
+ expect(modelCount(0,'en')).toBe('0 models')
+ expect(modelCount(1,'en')).toBe('1 model')
+ expect(modelCount(5,'en')).toBe('5 models')
+ expect(modelCount(0,'ru')).toBe('0 моделей')
+ expect(modelCount(1,'ru')).toBe('1 модель')
+ expect(modelCount(2,'ru')).toBe('2 модели')
+ expect(modelCount(5,'ru')).toBe('5 моделей')
+ expect(modelCount(11,'ru')).toBe('11 моделей')
+ expect(modelCount(21,'ru')).toBe('21 модель')
 })
