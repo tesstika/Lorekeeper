@@ -1,5 +1,5 @@
-import {useMoondream} from './Moondream'
-import {useEffect,useState} from 'react'
+import {PullMeter,useMoondream,type PullProgress} from './Moondream'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {RefreshCw,KeyRound,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2,Palette} from 'lucide-react'
 import {useStudio} from '../studio'
 import {api,flush,stream} from '../api'
@@ -16,6 +16,10 @@ function ProviderPanel({p}:{p:Provider}){
  const [key,setKey]=useState(''),[busy,setBusy]=useState(false),[tag,setTag]=useState(''),[progress,report]=useState('')
  const local=p==='Ollama',configured=snapshot.keys.includes(p)
  const [pulling,setPulling]=useState('')
+ const [pullState,setPullState]=useState<PullProgress|null>(null)
+ const [pullError,setPullError]=useState('')
+ const pullAbort=useRef<AbortController|null>(null)
+ useLayoutEffect(()=>()=>pullAbort.current?.abort(),[])
  const resolved=parseOllamaReference(tag)
  async function save(value:string){
  try{
@@ -25,32 +29,49 @@ function ProviderPanel({p}:{p:Provider}){
  }catch(e){error(e)}
  }
  async function refresh(pull=false){
- setBusy(true);report(t('loading'))
+ setBusy(true);setPullError('');report(t('loading'))
+ const ac=pull?new AbortController():undefined
+ if(ac){
+ pullAbort.current=ac
+ setPullState({status:t('loading'),percent:0,completed:0,total:0})
+ }
  function apply(data:any){
  if(local)applyLocal(data.catalog.Ollama,data.version)
  else setSnapshot(x=>({...x,catalog:{...data.catalog,Ollama:x.catalog.Ollama}}))
  }
  try{
  if(pull)await stream('pull',{tag},(event,data)=>{
+ if(ac?.signal.aborted)return
  if(event==='status')setPulling(data.tag)
- if(event==='progress')report(t('pull')+' · '+data.percent+'%')
+ if(event==='progress')setPullState({status:data.status||t('loading'),percent:data.percent??0,completed:data.completed??0,total:data.total??0})
  if(event==='catalog')apply(data)
- })
+ },ac!.signal)
  else apply(await api('refresh',{p}))
- report(t('connected'))
- }catch(e){error(e);report('')}finally{setBusy(false);setPulling('')}
+ if(!ac?.signal.aborted)report(t('connected'))
+ }catch(e){
+ if(!ac?.signal.aborted){
+ const msg=error(e)
+ if(pull)setPullError(msg)
+ }
+ report('')
+ }finally{
+ if(pullAbort.current===ac)pullAbort.current=null
+ setBusy(false);setPulling('');setPullState(null)
+ }
  }
  return <div className="provider" id={local?'ollama':undefined}><div className="inline"><h3>{p}</h3><small className={local||configured?'status ok':'status'}>{local?t('keyless')+(snapshot.version?' · v'+snapshot.version:''):configured?t('configured'):t('notSet')}</small></div>
  {!local?<div className="inline"><input aria-label={p+' '+t('key')} autoComplete="new-password" type="password" placeholder={t('key')} value={key} onChange={e=>setKey(e.target.value)}/><button disabled={!key.trim()} onClick={()=>save(key)}>{t('save')}</button>{configured&&<Icon title={t('remove')} onClick={()=>save('')}><Trash2/></Icon>}</div>:<>
  {localStatus==='offline'&&<p className="warning">{localIssue||t('ollamaOffline')}</p>}
- <Choice label={t('curatedModels')} options={curated} value={curated.includes(tag)?tag:''} onChange={setTag}/>
+ <Choice label={t('curatedModels')} options={curated} value={curated.includes(tag)?tag:''} onChange={v=>{setTag(v);setPullError('')}}/>
  <div className="inline pullRow">
- <input aria-label={t('tag')} value={tag} placeholder={t('tag')} onChange={e=>setTag(e.target.value)}/>
+ <input aria-label={t('tag')} value={tag} placeholder={t('tag')} onChange={e=>{setTag(e.target.value);setPullError('')}}/>
  <button disabled={busy||!resolved} onClick={()=>refresh(true)}><Download/>{t('pull')}</button>
  </div>
  {(pulling||resolved&&resolved!==tag)&&<small className="pullPreview" role="status">
  {t(pulling?'pulling':'willPull')} <bdi>{pulling||resolved}</bdi>
- </small>}</>}
+ </small>}
+ {pullState&&<PullMeter label={pulling||resolved||tag} progress={pullState} onCancel={()=>pullAbort.current?.abort()}/>}
+ {pullError&&!pullState&&<p className="captionError" role="alert">{pullError}</p>}</>}
  <div className="inline"><button className="link" disabled={busy} onClick={()=>refresh()}><RefreshCw/>{t('refresh')}</button><small>{progress||modelCount(snapshot.catalog[p].length,s.language)}</small></div></div>
 }
 function Overrides(){
@@ -83,7 +104,7 @@ export function Settings(){
  const {t,s,theme,snapshot,update,show,error,setNotice,settingsTarget,localStatus}=useStudio()
  const helpers=snapshot.catalog.Ollama.filter(m=>m.supportsThinking).map(m=>m.id)
  useEffect(()=>{if(settingsTarget)document.getElementById(settingsTarget)?.scrollIntoView({block:'center'})},[settingsTarget])
- const {installed,download,meter,cancel}=useMoondream()
+ const {installed,download,progress,pullError,cancel}=useMoondream()
  const patch=(changes:Partial<State>)=>update(d=>Object.assign(d,changes))
  const options:Mode[]=['auto','off','on',...efforts,'budget']
  async function importOld(){
@@ -113,12 +134,22 @@ export function Settings(){
  <div className="field">{t('helper')}<div className="localHint">{t(localStatus==='offline'?'ollamaOffline':localStatus==='loading'?'loading':'noHelper')}
  <div><button type="button" className="link" onClick={()=>document.getElementById('ollama')?.scrollIntoView({block:'center'})}>{t('openOllama')}</button></div></div></div>}</div>
  <Overrides/></section>
- <section className="section"><h2><Image/>{t('caption')}</h2>
- <div className="inline"><label className="check"><input type="checkbox" checked={s.caption} onChange={e=>patch({caption:e.target.checked})}/>Moondream2 · {t(installed?'installed':'notInstalled')}</label>
- {!installed&&!meter&&<button type="button" data-action="moondream" onClick={()=>void download(()=>setNotice(t('installed')))}><Download/>{t('downloadMoondream')}</button>}
- {meter&&<button type="button" onClick={cancel}>{t('cancel')}</button>}</div>
- {meter}
- <label>{t('captionPrompt')}<textarea value={s.captionPrompt} onChange={e=>patch({captionPrompt:e.target.value})}/></label></section></div>
+ <section className="section captionSection" id="captions"><h2><Image/>{t('caption')}</h2>
+ <div className={'captionCard'+(s.caption?' active':'')}>
+ <div className="captionRow">
+ <button type="button" role="switch" aria-checked={s.caption} className="captionSwitch" onClick={()=>patch({caption:!s.caption})}>
+ <i aria-hidden="true"/>
+ <span className="captionMeta">
+ <strong>Moondream2</strong>
+ <small className={'captionBadge'+(installed?' ok':'')}>{t(installed?'installed':'notInstalled')}</small>
+ </span>
+ </button>
+ {!installed&&!progress&&<button type="button" className="captionAction" data-action="moondream" onClick={()=>void download(()=>setNotice(t('installed')))}><Download/>{t('downloadMoondream')}</button>}
+ </div>
+ {progress&&<div className="captionFooter"><PullMeter label="Moondream2" progress={progress} onCancel={cancel}/></div>}
+ {pullError&&!progress&&<p className="captionError" role="alert">{pullError}</p>}
+ </div>
+ <label>{t('captionPrompt')}<textarea rows={3} value={s.captionPrompt} onChange={e=>patch({captionPrompt:e.target.value})}/></label></section></div>
  <div><section className="section"><h2><KeyRound/>{t('providers')}</h2>{providers.map(p=><ProviderPanel p={p} key={p}/>)}</section>
  <section className="section"><h2><SlidersHorizontal/>{t('presets')}</h2>{s.presets.map(p=><div className="presetRow inline" key={p.id}><span>{p.name}</span><Icon title={t('edit')} onClick={()=>show(<PresetForm initial={p}/>)}><Pencil/></Icon><Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>update(d=>{d.presets=d.presets.filter(x=>x.id!==p.id);d.chats.forEach(c=>{if(c.preset===p.id)c.preset=''})})}/>)}><Trash2/></Icon></div>)}
  <button className="link" onClick={()=>show(<PresetForm initial={{...defaults,id:createId(),name:''}}/>)}><Plus/>{t('create')}</button>

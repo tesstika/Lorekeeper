@@ -22,6 +22,7 @@ export class UpstreamError extends Error{
  constructor(provider:Provider,status:number,body:unknown,key=''){
  const text=detail(body)||'Request rejected'
  const safe=(key?text.replaceAll(key,'[redacted]'):text)
+ .replace(/(https?:\/\/[^\s"'<>?]+)\?[^\s"'<>]*/gi,'$1')
  .replace(/\bBearer\s+\S+|\bsk-[\w-]+/gi,'[redacted]').replace(/\s+/g,' ').slice(0,320)
  super(provider+(status?' HTTP '+status:'')+' · '+safe)
  this.status=status

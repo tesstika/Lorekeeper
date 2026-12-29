@@ -81,13 +81,27 @@ export async function pull(input:string,signal:AbortSignal,emit:Emit,db:Storage)
  const tag=await resolvePullTag(input,signal)
  emit('status',{tag})
  const res=await request('Ollama','/pull','',signal,{model:tag,stream:true})
- let success=false,percent=0
+ const layers=new Map<string,{total:number;completed:number}>()
+ let success=false,percent=0,last=''
  for await(const f of frames(res)){
  if(f.error)throw new UpstreamError('Ollama',0,f.error)
- success=f.status==='success'
- if(success)percent=100
- else if(f.total>0&&Number.isFinite(f.completed))percent=Math.min(100,Math.max(0,Math.round(f.completed*100/f.total)))
- emit('progress',{status:f.status,percent})
+ const status=typeof f.status==='string'?f.status:''
+ success=status==='success'
+ if(Number.isFinite(f.total)&&f.total>0){
+ const key=typeof f.digest==='string'?f.digest:''
+ const prev=layers.get(key)
+ const completed=Number.isFinite(f.completed)?Math.min(f.total,Math.max(0,f.completed)):(prev?.completed??0)
+ layers.set(key,{total:f.total,completed})
+ }
+ let total=0,completed=0
+ for(const layer of layers.values()){total+=layer.total;completed+=layer.completed}
+ if(success){percent=100;if(total>0)completed=total}
+ else if(total>0)percent=Math.min(100,Math.max(0,Math.round(completed*100/total)))
+ const sig=`${status}|${percent}|${completed}|${total}`
+ if(sig!==last){
+ last=sig
+ emit('progress',{status,percent,completed,total})
+ }
  }
  if(!success)throw Error('providerError')
  emit('catalog',await refresh('Ollama',db,signal))

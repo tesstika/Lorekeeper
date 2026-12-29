@@ -287,9 +287,37 @@ article+article{border-top:1px solid var(--line)}
 .swatchDots{display:inline-flex;gap:3px;flex-shrink:0}
 .swatchDots i{display:block;width:10px;height:10px;border-radius:2px;border:1px solid rgba(255,255,255,.18)}
 .swatchName{overflow-wrap:anywhere;line-height:1.35}
-.pullProgress{margin:10px 0 4px;display:grid;gap:5px}
-.progressTrack{height:6px;background:var(--input);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+.pullProgress{margin:10px 0 4px;display:grid;gap:6px}
+.pullHead{display:flex;align-items:center;gap:8px;min-width:0}
+.pullStage{font:11.5px/1.4 var(--mono);color:var(--paper);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.pullStat{color:var(--dim);white-space:nowrap;flex-shrink:0}
+.pullCancel{padding:3px 9px;font-size:11px;min-height:24px;background:var(--control);border:1px solid var(--line);border-radius:2px;color:var(--dim);flex-shrink:0}
+.pullCancel:hover{background:var(--hover);color:var(--text);border-color:var(--border-strong)}
+.progressTrack{position:relative;height:6px;background:var(--input);border:1px solid var(--line);border-radius:2px;overflow:hidden}
 .progressFill{height:100%;background:linear-gradient(90deg,var(--edge),var(--accent));transition:width .2s}
+.progressFill.indeterminate{width:38%;position:absolute;left:0;top:0;animation:pullSweep 1.35s ease-in-out infinite}
+@keyframes pullSweep{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
+.captionSection textarea{resize:none}
+.captionCard{background:var(--input);border:1px solid var(--line);border-radius:3px;transition:border-color .16s,background .16s}
+.captionCard.active{border-color:var(--accent-border);background:linear-gradient(120deg,var(--accent-tint),transparent 65%),var(--input)}
+.captionRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;flex-wrap:wrap}
+.captionSwitch{flex:1 1 180px;justify-content:flex-start;gap:10px;padding:4px 6px 4px 2px;min-height:32px;background:transparent;border:0;color:var(--text);text-align:left;font-weight:500}
+.captionSwitch:hover{background:transparent;color:var(--accent)}
+.captionSwitch i{position:relative;width:24px;height:12px;border:1px solid var(--border-strong);border-radius:2px;background:var(--control);flex:none;transition:border-color .16s,background .16s}
+.captionSwitch i:after{content:'';position:absolute;top:2px;left:2px;width:7px;height:6px;border-radius:1px;background:var(--dim);transition:transform .18s ease,background .18s ease}
+.captionSwitch[aria-checked=true] i{border-color:var(--accent-border);background:var(--accent-tint)}
+.captionSwitch[aria-checked=true] i:after{transform:translateX(11px);background:var(--accent)}
+.captionMeta{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.captionMeta strong{font-size:13px;font-weight:600;color:var(--text)}
+.captionBadge{display:inline-flex;align-items:center;font:10.5px/1.2 var(--mono);padding:2px 6px;border-radius:2px;border:1px solid var(--line);background:var(--raised);color:var(--dim);white-space:nowrap}
+.captionBadge.ok{border-color:var(--accent-border);background:var(--accent-tint);color:var(--accent)}
+.captionAction{height:32px;padding:0 11px;font-size:12px;gap:6px;background:var(--control);border:1px solid var(--border-strong);color:var(--text);white-space:nowrap;flex-shrink:0}
+.captionAction svg{width:14px;height:14px;color:var(--accent)}
+.captionAction:hover{background:var(--hover);border-color:var(--accent-border);color:var(--accent)}
+.captionFooter{padding:8px 10px 10px;border-top:1px solid var(--line);background:var(--panel)}
+.captionFooter .pullProgress{margin:0}
+.captionError{margin:0;padding:8px 10px;border-top:1px solid var(--line);font:11.5px/1.45 var(--mono);color:var(--rose);overflow-wrap:anywhere}
+.provider .captionError{margin-top:6px;border:1px solid var(--line);border-left:2px solid var(--rose);border-radius:2px;background:var(--input)}
 .inline,.pick{gap:10px;margin:8px 0}
 .inline small{margin-left:auto}
 .inline button{flex-shrink:0}

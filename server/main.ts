@@ -86,8 +86,9 @@ export function appFor(db:Storage){
  if(active.has(slot))return res.status(409).json({error:pulling?'pullBusy':'busy'})
  active.add(slot)
  const ac=new AbortController()
- res.on('close',()=>ac.abort())
- res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Accel-Buffering':'no'}).flushHeaders()
+ req.setTimeout(0);res.setTimeout(0)
+ res.on('close',()=>{if(!res.writableEnded)ac.abort()})
+ res.set({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'}).flushHeaders()
  const emit:Emit=(event,data)=>{if(!res.destroyed)res.write('event: '+event+'\ndata: '+JSON.stringify({event,data})+'\n\n')}
  try{
  if(pulling)await pull(tag,ac.signal,emit,db)

@@ -152,22 +152,62 @@ it('patches message text, truncates trailing turns for Save & regenerate, and pe
  expect(reloaded.chats[0].messages).toHaveLength(2)
 })
 
-it('streams pull progress, refreshes the installed model and finishes only after success',async()=>{
+it('streams multi-layer pull progress, aggregates bytes, dedupes frames and finishes only after success',async()=>{
  const {send,url:local}=await boot()
  const original=globalThis.fetch
  vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{
  if(url.startsWith(local))return original(url,init)
  if(url.endsWith('/pull')){
  expect(JSON.parse(init.body as string)).toEqual({model:'moondream',stream:true})
- return new Response('{"status":"downloading","total":10,"completed":4}\n{"status":"verifying"}\n{"status":"success"}\n')
+ return new Response([
+  '{"status":"pulling manifest"}',
+  '{"status":"pulling layer1","digest":"sha256:aaa","total":1000}',
+  '{"status":"pulling layer1","digest":"sha256:aaa","total":1000}',
+  '{"status":"pulling layer1","digest":"sha256:aaa","total":1000,"completed":500}',
+  '{"status":"pulling layer2","digest":"sha256:bbb","total":1000,"completed":500}',
+  '{"status":"pulling layer1","digest":"sha256:aaa","total":1000,"completed":1000}',
+  '{"status":"verifying sha256 digest"}',
+  '{"status":"success"}'
+ ].join('\n')+'\n')
  }
  if(url.endsWith('/tags'))return Response.json({models:[{name:'moondream:latest'}]})
  return Response.json({version:'1'})
  })
- const body=await (await send('pull',{tag:'moondream'})).text()
- expect(body.match(/"percent":\d+/g)).toEqual(['"percent":40','"percent":40','"percent":100'])
+ const res=await send('pull',{tag:'moondream'})
+ expect(res.headers.get('content-type')).toContain('text/event-stream')
+ expect(res.headers.get('cache-control')).toContain('no-transform')
+ const body=await res.text()
+ const progress=body.split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6))).filter(e=>e.event==='progress').map(e=>e.data)
+ expect(progress).toEqual([
+  {status:'pulling manifest',percent:0,completed:0,total:0},
+  {status:'pulling layer1',percent:0,completed:0,total:1000},
+  {status:'pulling layer1',percent:50,completed:500,total:1000},
+  {status:'pulling layer2',percent:50,completed:1000,total:2000},
+  {status:'pulling layer1',percent:75,completed:1500,total:2000},
+  {status:'verifying sha256 digest',percent:75,completed:1500,total:2000},
+  {status:'success',percent:100,completed:2000,total:2000}
+ ])
  expect(body).toContain('"id":"moondream:latest"')
  expect(body).toContain('event: done')
+})
+it('surfaces Ollama manifest errors immediately, strips signed URL queries and releases the pull slot',async()=>{
+ const {send,url}=await boot()
+ const original=globalThis.fetch
+ let attempt=0
+ const longSigned='Get "https://us.aws.cdn.hf.co/xet-bridge-us/blob?Policy='+'A'.repeat(900)+'&Signature=secret": redirect target not allowed: us.aws.cdn.hf.co resolves to non-public 198.18.0.181'
+ vi.stubGlobal('fetch',async(input:string,init:RequestInit)=>{
+ if(input.startsWith(url))return original(input,init)
+ attempt++
+ if(attempt===1)return new Response('{"status":"pulling manifest"}\n{"error":"pull model manifest: file does not exist"}\n')
+ return new Response(JSON.stringify({error:longSigned})+'\n')
+ })
+ const first=await (await send('pull',{tag:'moondream2'})).text()
+ expect(first).toContain('Ollama · pull model manifest: file does not exist')
+ expect(first).not.toMatch(/event: (catalog|done)/)
+ const second=await (await send('pull',{tag:'hf.co/owner/repo:Q4_K_M'})).text()
+ expect(second).toContain('redirect target not allowed: us.aws.cdn.hf.co resolves to non-public 198.18.0.181')
+ expect(second).not.toContain('Policy=')
+ expect(second).not.toContain('Signature=secret')
 })
 it.each(['offline','error','truncated'])('rejects %s Ollama pulls without reporting installation',async(mode)=>{
  const {send,url}=await boot()

@@ -35,16 +35,19 @@ export async function stream(path:string,body:object,handler:(event:string,data:
  const r=await request(path,{...body,revision},signal)
  const reader=r.body!.pipeThrough(new TextDecoderStream()).getReader()
  let pending=''
- for(;;){
- const {done,value}=await reader.read()
- if(done)break
- const lines=(pending+value).split('\n')
- pending=lines.pop()!
- for(const line of lines)if(line.startsWith('data: ')){
+ const dispatch=(line:string)=>{
+ if(!line.startsWith('data: '))return
  const {event,data}=JSON.parse(line.slice(6))
  if(event==='error')throw apiError(data)
  handler(event,data)
  }
+ for(;;){
+ const {done,value}=await reader.read()
+ if(done)break
+ const lines=(pending+value).split(/\r?\n/)
+ pending=lines.pop()!
+ for(const line of lines)dispatch(line)
  }
+ if(pending)dispatch(pending)
 }
 export async function flush(){await queue}

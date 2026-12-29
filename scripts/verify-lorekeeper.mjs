@@ -313,6 +313,30 @@ for(const name of ['chromium','camoufox']){
  await page.keyboard.press('Escape');await wait(200)
  }
  await nav('settings');await page.waitForSelector('.settings');await checkLayout()
+ // Verify Image captions architectural card: zero native checkboxes, zero textarea resize handles, balanced controls
+ const captionsInfo=await page.evaluate(()=>{
+  const sec=document.querySelector('#captions')
+  const sw=sec.querySelector('[role=switch]')
+  const ta=sec.querySelector('textarea')
+  const btn=sec.querySelector('[data-action=moondream]')
+  return {
+   nativeChecks:sec.querySelectorAll('input[type=checkbox]').length,
+   hasSwitch:!!sw,
+   checked:sw?.getAttribute('aria-checked'),
+   resize:getComputedStyle(ta).resize,
+   btnHeight:btn?Math.round(btn.getBoundingClientRect().height):0,
+   btnRadius:btn?parseFloat(getComputedStyle(btn).borderRadius):0
+  }
+ })
+ assert.equal(captionsInfo.nativeChecks,0)
+ assert.equal(captionsInfo.hasSwitch,true)
+ assert.equal(captionsInfo.resize,'none')
+ assert(captionsInfo.btnHeight<=38,'Caption download button too tall: '+captionsInfo.btnHeight)
+ assert(captionsInfo.btnRadius<=3)
+ await click('#captions [role=switch]')
+ assert.equal(await page.locator('#captions [role=switch]').getAttribute('aria-checked'),captionsInfo.checked==='true'?'false':'true')
+ await click('#captions [role=switch]')
+ assert.equal(await page.locator('#captions [role=switch]').getAttribute('aria-checked'),captionsInfo.checked)
  const pullInput=page.locator('#ollama input')
  assert.equal(await pullInput.getAttribute('placeholder'),labels[lang].tag)
  await pullInput.fill('https://huggingface.co/unsloth/Qwen3-8B-GGUF/blob/main/Qwen3-8B-Q4_K_M.gguf')
@@ -363,6 +387,10 @@ for(const name of ['chromium','camoufox']){
  checks.at(-1).grid=grid
  if(width===1440&&lang==='en'){
  await shot('settings-desktop-1440')
+ await page.locator('#captions').scrollIntoViewIfNeeded()
+ await wait(200)
+ await shot('settings-captions-1440')
+ await page.locator('.pageBody').evaluate(e=>e.scrollTop=0)
  // Exercise all live palettes, including a burst of switches without remounting Three.
  const framesBefore=Number(await page.locator('#sky').getAttribute('data-frames'))
  await page.evaluate(ids=>{for(const id of ids)document.querySelector('[data-theme-pick="'+id+'"]').click()},[...themeIds,...themeIds])
@@ -465,9 +493,13 @@ for(const name of ['chromium','camoufox']){
  assert.deepEqual(JSON.parse(init.body),{model:'moondream',stream:true})
  pulls++
  if(pulls===1)throw Error('offline')
- if(pulls===4)return new Response('{"status":"success"}\n')
+ if(pulls===2)return new Response('{"status":"pulling manifest"}\n{"error":"pull model manifest: file does not exist"}\n')
+ if(pulls===5)return new Response('{"status":"success"}\n')
  return new Response(new ReadableStream({start(controller){
- controller.enqueue(new TextEncoder().encode('{"status":"downloading","completed":4,"total":10}\n'))
+ const enc=new TextEncoder()
+ controller.enqueue(enc.encode('{"status":"pulling manifest"}\n'))
+ controller.enqueue(enc.encode('{"status":"pulling layer1","digest":"sha256:l1","total":52428800,"completed":20971520}\n'))
+ controller.enqueue(enc.encode('{"status":"pulling layer2","digest":"sha256:l2","total":52428800,"completed":20971520}\n'))
  init.signal.addEventListener('abort',()=>{aborts++;controller.error(init.signal.reason)},{once:true})
  }}))
  }
@@ -484,7 +516,12 @@ for(const name of ['chromium','camoufox']){
  await page.waitForSelector('.toast')
  assert.match(await page.locator('.toast').innerText(),/Cannot reach Ollama/)
  await click('[data-action=moondream]')
+ await page.waitForSelector('#captions .captionError')
+ assert.match(await page.locator('#captions .captionError').innerText(),/pull model manifest: file does not exist/)
+ assert.equal(await page.locator('[data-action=moondream]').count(),1)
+ await click('[data-action=moondream]')
  await page.waitForSelector('[role=progressbar][aria-valuenow="40"]')
+ assert.match(await page.locator('#captions .pullStat').innerText(),/40\.0 MB \/ 100 MB · 40%/)
  await page.getByRole('button',{name:'Cancel'}).click()
  await page.waitForSelector('[data-action=moondream]')
  await nav('chronicles')
@@ -494,7 +531,7 @@ for(const name of ['chromium','camoufox']){
  await page.locator('.composer textarea').fill('Caption this')
  await click('.tools .primary')
  await page.waitForSelector('.modal')
- assert.equal(pulls,2)
+ assert.equal(pulls,3)
  await click('.modalFoot .primary')
  await page.waitForSelector('[role=progressbar][aria-valuenow="40"]')
  await page.keyboard.press('Escape')

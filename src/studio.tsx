@@ -27,7 +27,7 @@ export function useController(initial:Snapshot){
  const [pending,setPending]=useState<Pending>()
  const controller=useRef<AbortController|null>(null)
  const t:T=k=>labels[s.language][k]??k
- function error(e:unknown){if(e instanceof Error&&e.name==='AbortError')return;setNotice(e instanceof ProviderError?e.message:t(e instanceof Error&&Object.hasOwn(labels.en,e.message)?e.message as Key:'providerError'))}
+ function error(e:unknown){if(e instanceof Error&&e.name==='AbortError')return '';const msg=e instanceof ProviderError?e.message:t(e instanceof Error&&Object.hasOwn(labels.en,e.message)?e.message as Key:'providerError');setNotice(msg);return msg}
  function applyLocal(models:Catalog['Ollama'],version?:string){
  discovery.current=null
  setSnapshot(x=>({...x,catalog:{...x.catalog,Ollama:models},version}))
