@@ -14,6 +14,14 @@ import {archiveSweep,disintegrate,reveal} from './motion/choreography'
 import type {Chat} from './domain/state'
 import './styles.css'
 const views={chronicles:BookOpen,characters:Users,personas:ContactRound,settings:Settings2}
+function ChroniclePreview({chat}:{chat:Chat}){
+ const {s,t}=useStudio()
+ const character=s.characters.find(p=>p.id===chat.character)
+ return <div className="chroniclePreview"><Portrait person={character}/><div>
+ <span className="sideCaption">{character?.name}</span><h2>{chat.title}</h2>
+ <small>{t('turns')} · {chat.messages.length}　{t(chat.archived?'archived':'active')}</small>
+ </div></div>
+}
 function Manage({chat}:{chat:Chat}){
  const {t,update,show}=useStudio()
  const [title,set]=useState(chat.title)
@@ -27,13 +35,14 @@ function Manage({chat}:{chat:Chat}){
  async function removeChat(){
  const el=document.querySelector<HTMLElement>(`[data-chat="${chat.id}"]`)
  await disintegrate(el)
- update(d=>{d.chats=d.chats.filter(c=>c.id!==chat.id)})
+ update(d=>{d.chats=d.chats.filter(c=>c.id!==chat.id);if(d.current===chat.id)d.current=d.chats[0]?.id??''})
  }
- return <Modal title={t('chronicles')} footer={<>
- <Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>{void removeChat()}}/>)}><Trash2/></Icon>
+ return <Modal className="manageModal" title={t('manageChat')} footer={<>
+ <Icon title={t('remove')} onClick={()=>show(<Confirm detail="eraseWarning" cta="eraseChat" action={()=>{void removeChat()}}><ChroniclePreview chat={chat}/></Confirm>)}><Trash2/></Icon>
  <button type="button" onClick={()=>void toggleArchive()}>{chat.archived?<ArchiveRestore/>:<Archive/>}{t(chat.archived?'restore':'archive')}</button>
  <button type="button" className="primary" disabled={!title.trim()} onClick={rename}><Pencil/>{t('rename')}</button>
- </>}><label>{t('title')}<input value={title} onChange={e=>set(e.target.value)}/></label></Modal>
+ </>}><ChroniclePreview chat={chat}/><label>{t('chronicleTitle')}<input value={title} onChange={e=>set(e.target.value)}/></label>
+ <p className="editHint">{t('archiveHint')}</p></Modal>
 }
 function Rail(){
  const {s,c,view,t,navigate,setLeft,show,update,pending}=useStudio()
@@ -46,8 +55,8 @@ function Rail(){
  <div className="tabs">{(['all','active','archived'] as const).map(k=><button key={k} aria-pressed={status===k} onClick={()=>choose(k)}>{t(k)}</button>)}</div></div>
  <div className="entries">{list.map(q=>{
  const person=s.characters.find(p=>p.id===q.character)
- return <div key={q.id} data-chat={q.id} className={'entry '+(q.id===c?.id?'selected':'')}><button onClick={()=>{update(d=>{d.current=q.id});navigate('chronicles')}}><Portrait person={person}/><span><b>{q.title}</b><small>{pending?.chat===q.id?t('running'):person?.name}</small></span></button><Icon title={t('more')} onClick={()=>show(<Manage chat={q}/>)}><Ellipsis/></Icon></div>
- })}{!list.length&&<p>{t('empty')}</p>}</div>
+ return <div key={q.id} data-chat={q.id} className={'entry '+(q.id===c?.id?'selected':'')}><button onClick={()=>{update(d=>{d.current=q.id});navigate('chronicles')}}><Portrait person={person}/><span><b>{q.title}</b><small>{pending?.chat===q.id?t('running'):person?.name} · {q.messages.length}</small></span></button>{q.archived&&<Archive className="archivedMark" aria-label={t('archived')}/>}<Icon title={t('more')} onClick={()=>show(<Manage chat={q}/>)}><Ellipsis/></Icon></div>
+ })}{!list.length&&<div className="emptyShelf">{status==='archived'?<Archive/>:<BookOpen/>}<span>{t(query?'noMatches':status==='archived'?'emptyArchive':status==='active'?'emptyActive':'empty')}</span></div>}</div>
  <Nocturne phase={pending?.phase||'idle'} active={s.ambience!=='still'&&s.intensity>0}/>
  <div className="foot"><Globe/><Language compact/><button onClick={()=>navigate('settings')}><Flame/>{t(s.ambience)}</button></div></aside>
 }
@@ -69,7 +78,7 @@ function Layout(){
  <div className={'studio '+(left?'left ':'')+(reading&&right?'right':'')}>
  <div className="side start" inert={!left}><Rail/></div>
  <div className="center" ref={ref}>{reading?<Reading/>:<main className="page"><header>{!left&&<Icon title={t('navigation')} onClick={()=>setLeft(true)}><PanelLeft/></Icon>}<h1>{t(view==='characters'?'codex':view)}</h1>{(view==='characters'||view==='personas')&&<CodexActions/>}</header>
- <div className="pageBody" key={view}>{view==='chronicles'?<button className="primary" onClick={()=>show(<PickCharacter/>)}><Plus/>{t('newChat')}</button>:view==='settings'?<Settings/>:<Codex/>}</div></main>}</div>
+ <div className="pageBody" key={view}>{view==='chronicles'?<section className="firstChapter"><Mark/><h2>{t('emptyChronicles')}</h2><p>{t('emptyIntro')}</p><button className="primary" onClick={()=>show(<PickCharacter/>)}><Plus/>{t('newChat')}</button></section>:view==='settings'?<Settings/>:<Codex/>}</div></main>}</div>
  <div className="side end" inert={!reading||!right}>{reading&&<Inspector/>}</div>
  <div className="shade" onClick={e=>{if(document.querySelector('[data-choice-portal]')||(e.target instanceof Element&&e.target.closest('[data-choice-portal]')))return;if(innerWidth<1000)setLeft(false);if(innerWidth<1200)setRight(false)}}/>
  </div>{modal}{notice&&<div role="status" className="toast">{notice}</div>}</>

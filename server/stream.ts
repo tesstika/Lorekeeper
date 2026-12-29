@@ -1,3 +1,5 @@
+import type {Provider} from '../src/domain/capabilities.ts'
+import {UpstreamError} from './upstream.ts'
 export type Emit=(type:string,data:any)=>void
 // Keep only a suffix that can still become a tag. Hidden text stays hidden on EOF.
 export class ThinkSplit{
@@ -37,10 +39,10 @@ export async function* frames(response:Response){
  pending=(pending+decoder.decode()).replace(/^data:\s*/,'').trim()
  if(pending.startsWith('{'))yield JSON.parse(pending)
 }
-export async function consume(response:Response,emit:Emit){
+export async function consume(response:Response,emit:Emit,provider:Provider='Ollama',key=''){
  const split=new ThinkSplit(emit)
  for await(const frame of frames(response)){
- if(frame.error)throw Error('providerError')
+ if(frame.error)throw new UpstreamError(provider,Number(frame.error.code)||0,frame.error,key)
  const d=frame.message??frame.choices?.[0]?.delta??{}
  const details=Array.isArray(d.reasoning_details)?d.reasoning_details.map((r:any)=>r.text??r.summary??'').join(''):''
  const thought=d.thinking||d.reasoning||d.reasoning_content||details

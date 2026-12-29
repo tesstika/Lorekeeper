@@ -1,10 +1,15 @@
 import type {State,Catalog,Turn} from './domain/state'
 import type {Provider} from './domain/capabilities'
 type Snapshot={state:State;revision:number;catalog:Catalog;version?:string;keys:Provider[]}
+export class ProviderError extends Error{}
+function apiError(data:unknown){
+ if(data&&typeof data==='object'&&'detail' in data&&typeof data.detail==='string')return new ProviderError(data.detail)
+ return Error(typeof data==='string'?data:'providerError')
+}
 export async function request(path:string,body?:unknown,signal?:AbortSignal,method?:string){
  const file=body instanceof Blob
  const r=await fetch('/api/'+path,{method:method??(!body?'GET':path==='state'?'PUT':'POST'),headers:{'X-Lorekeeper':'1','Content-Type':file?'application/octet-stream':'application/json'},body:file?body:body===undefined?undefined:JSON.stringify(body),signal})
- if(!r.ok)throw Error((await r.json()).error)
+ if(!r.ok)throw apiError((await r.json()).error)
  return r
 }
 export async function api(path:string,body?:unknown){return (await request(path,body)).json()}
@@ -37,7 +42,7 @@ export async function stream(path:string,body:object,handler:(event:string,data:
  pending=lines.pop()!
  for(const line of lines)if(line.startsWith('data: ')){
  const {event,data}=JSON.parse(line.slice(6))
- if(event==='error')throw Error(data)
+ if(event==='error')throw apiError(data)
  handler(event,data)
  }
  }

@@ -1,7 +1,7 @@
 import {createContext,useContext,useRef,useState,useEffect,useLayoutEffect,type ReactNode} from 'react'
 import {labels,type T,type Key} from './i18n'
-import {load,patchMessage,persist,stream} from './api'
-import {modelKey,version,createId,type Chat,type State,type Version} from './domain/state'
+import {api,ProviderError,load,patchMessage,persist,stream} from './api'
+import {modelKey,version,createId,type Catalog,type Chat,type State,type Version} from './domain/state'
 import {isTheme,themeCatalog,type Theme} from './domain/themes'
 import {overrideModel,routerModel,ollamaModel,type Model} from './domain/capabilities'
 import {prompt} from './domain/context'
@@ -9,12 +9,16 @@ import type {Phase} from './components/SanctumCanvas'
 type Snapshot=Awaited<ReturnType<typeof load>>
 export type View='chronicles'|'characters'|'personas'|'settings'
 type Pending={chat:string;regenerate?:string;phase:Phase;reply:Version}
-export interface NewChatOptions {title?:string;persona?:string;personaNone?:boolean;greetingIndex?:number}
+export interface NewChatOptions {title?:string;persona?:string;personaNone?:boolean;greetingIndex?:number;generation?:Pick<Chat,'provider'|'model'|'mode'|'stepped'>}
 export function useController(initial:Snapshot){
  const [snapshot,setSnapshot]=useState(initial)
  const {state:s,catalog}=snapshot
  const theme:Theme=isTheme(s.theme)?s.theme:'obsidian'
  const latest=useRef(s)
+ const [localStatus,setLocalStatus]=useState<'loading'|'ready'|'offline'>('loading')
+ const [localIssue,setLocalIssue]=useState('')
+ const discovery=useRef<Promise<void>|null>(null)
+ const [settingsTarget,setSettingsTarget]=useState<'ollama'|'helper'|undefined>()
  const [notice,setNotice]=useState('')
  const [view,setView]=useState<View>('chronicles')
  const [left,setLeft]=useState(innerWidth>=1000)
@@ -23,7 +27,28 @@ export function useController(initial:Snapshot){
  const [pending,setPending]=useState<Pending>()
  const controller=useRef<AbortController|null>(null)
  const t:T=k=>labels[s.language][k]??k
- function error(e:unknown){if(e instanceof Error&&e.name==='AbortError')return;setNotice(t(e instanceof Error&&Object.hasOwn(labels.en,e.message)?e.message as Key:'providerError'))}
+ function error(e:unknown){if(e instanceof Error&&e.name==='AbortError')return;setNotice(e instanceof ProviderError?e.message:t(e instanceof Error&&Object.hasOwn(labels.en,e.message)?e.message as Key:'providerError'))}
+ function applyLocal(models:Catalog['Ollama'],version?:string){
+ discovery.current=null
+ setSnapshot(x=>({...x,catalog:{...x.catalog,Ollama:models},version}))
+ setLocalStatus('ready');setLocalIssue('')
+ }
+ function refreshLocal(){
+ if(discovery.current)return discovery.current
+ setLocalStatus('loading')
+ const job:Promise<void>=api('providers/ollama/models').then(data=>{
+ if(data.unavailable)throw data.detail?new ProviderError(data.detail):Error('ollamaOffline')
+ if(discovery.current===job)applyLocal(data.models,data.version)
+ }).catch(e=>{
+ if(discovery.current!==job)return
+ discovery.current=null
+ setLocalStatus('offline')
+ setLocalIssue(e instanceof ProviderError?e.message:'')
+ })
+ discovery.current=job
+ return job
+ }
+ useEffect(()=>{void refreshLocal()},[])
  function update(change:(state:State)=>void){
  const draft=structuredClone(latest.current)
  change(draft)
@@ -53,7 +78,8 @@ export function useController(initial:Snapshot){
  window.addEventListener('resize',resize)
  return ()=>window.removeEventListener('resize',resize)
  },[])
- function navigate(view:View){
+ function navigate(view:View,target?:'ollama'|'helper'){
+ setSettingsTarget(target)
  setView(view);if(innerWidth<1000)setLeft(false)
  if(innerWidth<1200)setRight(false)
  show(null)
@@ -66,7 +92,7 @@ export function useController(initial:Snapshot){
  const character=s.characters.find(x=>x.id===id)!
  const greetings=[character.first_mes,...character.alternate_greetings??[]].filter(Boolean).map(text=>({text:text!}))
  const gi=Math.min(Math.max(0,opts.greetingIndex??0),Math.max(0,greetings.length-1))
- const chat:Chat={id:createId(),character:id,title:opts.title?.trim()||character.name,persona:opts.personaNone?'':opts.persona,personaNone:opts.personaNone,provider:c?.provider??'OpenRouter',model:c?.model??catalog.OpenRouter[0]?.id??'',preset:c?.preset??s.presets[0]?.id,messages:greetings.length?[{id:createId(),role:'assistant',...greetings[gi],variants:greetings,index:gi}]:[]}
+ const chat:Chat={id:createId(),character:id,title:opts.title?.trim()||character.name,persona:opts.personaNone?'':opts.persona,personaNone:opts.personaNone,provider:c?.provider??'OpenRouter',model:c?.model??catalog.OpenRouter[0]?.id??'',...opts.generation,preset:c?.preset??s.presets[0]?.id,messages:greetings.length?[{id:createId(),role:'assistant',...greetings[gi],variants:greetings,index:gi}]:[]}
  update(d=>{d.current=chat.id;d.chats.unshift(chat)})
  navigate('chronicles')
  }
@@ -123,7 +149,7 @@ export function useController(initial:Snapshot){
  if(regenerateAfter)await runGeneration()
  }catch(e){error(e)}
  }
- return {s,theme,t,c,char,model,update,patch,snapshot,setSnapshot,view,navigate,left,setLeft,right,setRight,modal,show,notice,setNotice,error,newChat,send,editMessage,pending,stop:()=>controller.current?.abort()}
+ return {s,theme,t,c,char,model,localStatus,localIssue,refreshLocal,applyLocal,settingsTarget,update,patch,snapshot,setSnapshot,view,navigate,left,setLeft,right,setRight,modal,show,notice,setNotice,error,newChat,send,editMessage,pending,stop:()=>controller.current?.abort()}
 }
 type Controller=ReturnType<typeof useController>
 export const Studio=createContext<Controller>(null!)

@@ -1,5 +1,5 @@
 import {useMoondream} from './Moondream'
-import {useState} from 'react'
+import {useEffect,useState} from 'react'
 import {RefreshCw,KeyRound,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2,Palette} from 'lucide-react'
 import {useStudio} from '../studio'
 import {api,flush,stream} from '../api'
@@ -11,7 +11,7 @@ import {modelOptions} from './Inspector'
 import {modelCount,type Key} from '../i18n'
 const curated=['hf.co/BeaverAI/Rocinante-XL-16B-v1b-GGUF:Q4_K_M','hf.co/jwhisenhunt/Cydonia-24B-v4.3-absolute-heresy-Q4_K_M-GGUF','hf.co/Bluerosesbutterfly/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed.i1-Q4_K_M','qwen3:8b','moondream']
 function ProviderPanel({p}:{p:Provider}){
- const {t,s,snapshot,setSnapshot,error,setNotice}=useStudio()
+ const {t,s,snapshot,setSnapshot,error,setNotice,localStatus,localIssue,applyLocal}=useStudio()
  const [key,setKey]=useState(''),[busy,setBusy]=useState(false),[tag,setTag]=useState(''),[progress,report]=useState('')
  const local=p==='Ollama',configured=snapshot.keys.includes(p)
  async function save(value:string){
@@ -23,7 +23,10 @@ function ProviderPanel({p}:{p:Provider}){
  }
  async function refresh(pull=false){
  setBusy(true);report(t('loading'))
- function apply(data:any){setSnapshot(x=>({...x,catalog:data.catalog,version:data.version||x.version}))}
+ function apply(data:any){
+ if(local)applyLocal(data.catalog.Ollama,data.version)
+ else setSnapshot(x=>({...x,catalog:{...data.catalog,Ollama:x.catalog.Ollama}}))
+ }
  try{
  if(pull)await stream('pull',{tag},(event,data)=>{
  if(event==='progress')report(t('pull')+' · '+data.percent+'%')
@@ -33,8 +36,9 @@ function ProviderPanel({p}:{p:Provider}){
  report(t('connected'))
  }catch(e){error(e);report('')}finally{setBusy(false)}
  }
- return <div className="provider"><div className="inline"><h3>{p}</h3><small className={local||configured?'status ok':'status'}>{local?t('keyless')+(snapshot.version?' · v'+snapshot.version:''):configured?t('configured'):t('notSet')}</small></div>
+ return <div className="provider" id={local?'ollama':undefined}><div className="inline"><h3>{p}</h3><small className={local||configured?'status ok':'status'}>{local?t('keyless')+(snapshot.version?' · v'+snapshot.version:''):configured?t('configured'):t('notSet')}</small></div>
  {!local?<div className="inline"><input aria-label={p+' '+t('key')} autoComplete="new-password" type="password" placeholder={t('key')} value={key} onChange={e=>setKey(e.target.value)}/><button disabled={!key.trim()} onClick={()=>save(key)}>{t('save')}</button>{configured&&<Icon title={t('remove')} onClick={()=>save('')}><Trash2/></Icon>}</div>:<>
+ {localStatus==='offline'&&<p className="warning">{localIssue||t('ollamaOffline')}</p>}
  <Choice label={t('curatedModels')} options={curated} value={tag} onChange={setTag}/>
  <div className="inline"><input aria-label={t('tag')} value={tag} placeholder={t('tag')} onChange={e=>setTag(e.target.value)}/><button disabled={busy||!tag.trim()} onClick={()=>refresh(true)}><Download/>{t('pull')}</button></div></>}
  <div className="inline"><button className="link" disabled={busy} onClick={()=>refresh()}><RefreshCw/>{t('refresh')}</button><small>{progress||modelCount(snapshot.catalog[p].length,s.language)}</small></div></div>
@@ -66,7 +70,9 @@ export function Language({compact=false}){
  return <Choice compact={compact} label={t('language')} value={s.language} options={ [['en','English'],['ru','Русский']] } onChange={v=>update(d=>{d.language=v as State['language']})}/>
 }
 export function Settings(){
- const {t,s,theme,snapshot,update,show,error,setNotice}=useStudio()
+ const {t,s,theme,snapshot,update,show,error,setNotice,settingsTarget,localStatus}=useStudio()
+ const helpers=snapshot.catalog.Ollama.filter(m=>m.supportsThinking).map(m=>m.id)
+ useEffect(()=>{if(settingsTarget)document.getElementById(settingsTarget)?.scrollIntoView({block:'center'})},[settingsTarget])
  const {installed,download,meter,cancel}=useMoondream()
  const patch=(changes:Partial<State>)=>update(d=>Object.assign(d,changes))
  const options:Mode[]=['auto','off','on',...efforts,'budget']
@@ -93,7 +99,9 @@ export function Settings(){
  <Choice label={t('shortcut')} value={s.ctrl?'Ctrl + Enter':'Enter'} options={['Enter','Ctrl + Enter']} onChange={v=>patch({ctrl:v!=='Enter'})}/></section>
  <section className="section"><h2><Brain/>{t('thinkingSettings')}</h2>
  <Choice label={t('mode')} value={s.mode} options={options.map(v=>[v,t(v)])} onChange={v=>patch({mode:v as Mode})}/>
- <Choice label={t('helper')} value={s.helper} options={snapshot.catalog.Ollama.filter(m=>m.supportsThinking).map(m=>m.id)} onChange={helper=>patch({helper})}/>
+ <div id="helper">{helpers.length?<Choice label={t('helper')} value={s.helper} options={helpers} onChange={helper=>patch({helper})}/>:
+ <div className="field">{t('helper')}<div className="localHint">{t(localStatus==='offline'?'ollamaOffline':localStatus==='loading'?'loading':'noHelper')}
+ <div><button type="button" className="link" onClick={()=>document.getElementById('ollama')?.scrollIntoView({block:'center'})}>{t('openOllama')}</button></div></div></div>}</div>
  <Overrides/></section>
  <section className="section"><h2><Image/>{t('caption')}</h2>
  <div className="inline"><label className="check"><input type="checkbox" checked={s.caption} onChange={e=>patch({caption:e.target.checked})}/>Moondream2 · {t(installed?'installed':'notInstalled')}</label>

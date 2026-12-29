@@ -4,6 +4,7 @@ import {Prose} from './Prose'
 import {useStudio} from '../studio'
 import {api} from '../api'
 import {hasMoondream,useMoondream} from './Moondream'
+import {estimate} from '../domain/context'
 import {identity,version,type Version,type Turn} from '../domain/state'
 import {Icon,Modal,Confirm,Portrait} from './Controls'
 import {abbreviated,Preview,ModeSelect} from './Inspector'
@@ -21,15 +22,27 @@ function Veil({value,live}:{value:Version;live:boolean}){
  },[live])
  return <div className="veil"><button aria-expanded={open} onClick={()=>toggle(!open)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path ref={path} d="M12 1 21 12 12 23 3 12Z M12 5 15 12 12 19 9 12Z M1 12H23"/></svg>{live?t('thinking'):t('veil')}<small>{value.seconds??elapsed}{t('seconds')}</small><ChevronDown/></button><div ref={body} aria-hidden={!open}><p>{value.thought||'…'}</p></div></div>
 }
+function Speaker({turn}:{turn:Turn}){
+ const {t,s,c,char}=useStudio()
+ const user=turn.role==='user'
+ const person=user?identity(s,c):char
+ return <div className="speaker"><Portrait person={person}/><div>
+ <span className="sideCaption">{t(user?'you':'speaker')}</span>
+ <h2>{person?.name||t('you')}</h2></div></div>
+}
 function Edit({turn}:{turn:Turn}){
  const {t,show,editMessage,pending}=useStudio()
  const [text,set]=useState(version(turn).text)
  const isUser=turn.role==='user'
- return <Modal title={t('edit')} footer={<>
+ return <Modal className="editTurn" title={t('editTurn')} footer={<>
  <button type="button" onClick={()=>show(null)}>{t('cancel')}</button>
  <button type="button" className={isUser?'':'primary'} disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,false)}}>{t('save')}</button>
  {isUser&&<button type="button" className="primary" disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,true)}}><RefreshCw/>{t('saveAndRegen')}</button>}
- </>}><textarea autoFocus value={text} rows={8} onChange={e=>set(e.target.value)}/></Modal>
+ </>}>
+ <div className="editHead"><Speaker turn={turn}/><small>{Array.from(text).length} {t('charCount')} · ≈ {estimate(text)} {t('tokens')}</small></div>
+ <textarea aria-label={t('editTurn')} autoFocus value={text} rows={7} onChange={e=>set(e.target.value)}/>
+ {isUser&&<p className="editHint">{t('regenWarning')}</p>}
+ </Modal>
 }
 function MoondreamConsent({text,onContinue}:{text:string;onContinue:(withImages:boolean)=>void}){
  const {t,show}=useStudio()
@@ -66,9 +79,11 @@ function Message({turn,live=false}:{turn:Turn;live?:boolean}){
  <div className="byline"><b>{turn.role==='system'?t('system'):person?.name||t('you')}</b>{turn.role==='user'?<small>{t('you')}</small>:<Sparkles className="spark"/>}
  {!live&&<div className="actions">
  <Icon title={t('copy')} onClick={copy}><Copy/></Icon>
- <Icon disabled={!!pending} title={t('edit')} onClick={()=>show(<Edit turn={turn}/>)}><Edit3/></Icon>
+ <Icon data-action="edit-message" disabled={!!pending} title={t('edit')} onClick={()=>show(<Edit turn={turn}/>)}><Edit3/></Icon>
  {turn.role==='assistant'&&<Icon disabled={!!pending} title={t('regenerate')} onClick={()=>send('',[],turn.id)}><RefreshCw/></Icon>}
- <Icon disabled={!!pending} title={t('remove')} onClick={()=>show(<Confirm action={()=>patch({messages:c.messages.filter(x=>x.id!==turn.id)})}/>)}><Trash2/></Icon>
+ <Icon data-action="delete-message" disabled={!!pending} title={t('remove')} onClick={()=>show(<Confirm title="deleteTurn" cta="deleteTurn" detail="messageWarning" action={()=>patch({messages:c.messages.filter(x=>x.id!==turn.id)})}>
+ <div className="erasePreview"><Speaker turn={turn}/><div className="quoteExcerpt"><Prose text={v.text||t('image')}/></div></div>
+ </Confirm>)}><Trash2/></Icon>
  </div>}</div>
  {(v.thought||live&&!v.text)&&<Veil value={v} live={live&&!v.text}/>}
  <Prose text={v.text}/><Images images={turn.images}/>
@@ -102,7 +117,7 @@ function Composer(){
  <textarea ref={area} rows={1} placeholder={t('write')} value={text} onChange={e=>set(e.target.value)} onPaste={e=>{if(e.clipboardData.files.length)void upload([...e.clipboardData.files])}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!e.shiftKey&&(!s.ctrl||e.ctrlKey||e.metaKey)){e.preventDefault();submit()}}}/>
  <div className="tools"><input type="file" accept="image/*" hidden multiple ref={input} onChange={e=>{void upload([...e.target.files??[]]);e.target.value=''}}/>
  <Icon title={t('attach')} onClick={()=>input.current?.click()}><ImagePlus/></Icon>
- <div className="quick"><Brain/><ModeSelect compact/></div>
+ <div className="quick">{model.supportsThinking&&<Brain/>}<ModeSelect compact/></div>
  <kbd className="hint">{loading?t('loading'):(s.ctrl?'Ctrl + Enter':'Enter')+' ↵'}</kbd>
  <button className="primary" disabled={!pending&&(!model.id||loading||(!text.trim()&&!images.length))} onClick={pending?stop:submit}>{pending?<><Square/>{t('stop')}</>:<>{t('send')}<SendHorizontal/></>}</button></div>
  </div></div>

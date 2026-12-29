@@ -8,7 +8,7 @@ export function hasMoondream(catalog:Catalog){
 }
 
 export function useMoondream(){
- const {t,snapshot,setSnapshot,error}=useStudio()
+ const {t,snapshot,applyLocal,error}=useStudio()
  const active=useRef<AbortController|null>(null)
  const [progress,setProgress]=useState<{status:string;percent:number}|null>(null)
  useLayoutEffect(()=>()=>active.current?.abort(),[])
@@ -24,7 +24,7 @@ export function useMoondream(){
  if(event==='progress')setProgress({status:data.status||t('loading'),percent:data.percent??0})
  if(event==='catalog'&&hasMoondream(data.catalog)){
  installed=true
- setSnapshot(x=>({...x,catalog:data.catalog,version:data.version||x.version}))
+ applyLocal(data.catalog.Ollama,data.version)
  }
  if(event==='done')done=true
  },ac.signal)

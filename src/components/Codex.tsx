@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {Plus,Download,Upload,Trash2,Feather,Pencil,Star,ImagePlus,X,Check,Sparkles,Brain} from 'lucide-react'
+import {Plus,Download,Upload,Trash2,Feather,Pencil,Star,ImagePlus,X,Check,Sparkles} from 'lucide-react'
 import {createId,type Character,type Person} from '../domain/state'
 import {Prose} from './Prose'
 import {characterTokens,estimate,personaBlock} from '../domain/context'
@@ -7,7 +7,8 @@ import {defaultPersonaLabel} from '../i18n'
 import {useStudio} from '../studio'
 import {api,request} from '../api'
 import {Choice,Icon,Mark,Modal,Confirm,Portrait,type Option} from './Controls'
-import {abbreviated} from './Inspector'
+import {ModelPicker,TwoPass} from './Inspector'
+import {modes,overrideModel,providers,type Mode,type Provider} from '../domain/capabilities'
 import {bloom,ritualEntrance,tilt} from '../motion/choreography'
 function openingNumber(index:number){
  const units=['','I','II','III','IV','V','VI','VII','VIII','IX']
@@ -15,7 +16,16 @@ function openingNumber(index:number){
  return index<100?tens[Math.floor(index/10)]+units[index%10]:String(index)
 }
 export function PickCharacter(){
- const {t,s,c,model,newChat,navigate,show}=useStudio()
+ const {t,s,c,snapshot,newChat,navigate,show}=useStudio()
+ const [provider,setProvider]=useState<Provider>(c?.provider??'OpenRouter')
+ const [model,setModel]=useState(c?.model??snapshot.catalog[provider][0]?.id??'')
+ const [thinking,setThinking]=useState<Mode>(c?.mode??s.mode)
+ const [stepped,setStepped]=useState(!!c?.stepped)
+ const item=snapshot.catalog[provider].find(m=>m.id===model)
+ const selectedModel=item&&overrideModel(item,s.overrides[provider+'/'+model])
+ const available=selectedModel?modes(selectedModel):['auto']
+ const mode=available.includes(thinking)?thinking:'auto'
+ function chooseModel(id:string){setModel(id);setThinking(s.mode);setStepped(false)}
  const [selected,pick]=useState(s.characters[0]?.id??'')
  const [title,setTitle]=useState('')
  const [personaChoice,setPersonaChoice]=useState('')
@@ -27,13 +37,12 @@ export function PickCharacter(){
  const [starting,setStarting]=useState(false)
  const defLabel=defaultPersonaLabel(s.personas,s.defaultPersona,t)
  const personaOptions:Option[]=[['',defLabel],['none',t('none')],...s.personas.map(p=>[p.id,p.name+(p.title?' · '+p.title:'')] as Option)]
- const mode=c?.mode??s.mode
  async function begin(){
  if(!activeChar||starting)return
  setStarting(true)
  await bloom(cta.current)
  if(!cta.current)return
- newChat(activeChar.id,{title:title.trim()||undefined,persona:personaChoice==='none'?'':personaChoice,personaNone:personaChoice==='none',greetingIndex:greetingIdx})
+ newChat(activeChar.id,{title:title.trim()||undefined,persona:personaChoice==='none'?'':personaChoice,personaNone:personaChoice==='none',greetingIndex:greetingIdx,generation:{provider,model,mode,stepped:!selectedModel?.supportsThinking&&stepped}})
  }
  return <Modal className="ritualModal" title={t('forgeChronicle')} footer={<><button type="button" onClick={()=>show(null)}>{t('cancel')}</button><button ref={cta} type="button" className="primary ritualCta" disabled={!activeChar||starting} onClick={()=>void begin()}>{t('beginChronicle')}</button></>}>
  <div className="ritual" ref={root}>
@@ -41,9 +50,9 @@ export function PickCharacter(){
  <svg viewBox="0 0 420 26" fill="none">
  <path className="crestLine" d="M8 13H172M248 13H412" stroke="var(--line)" strokeWidth="1"/>
  <path className="crestLine" d="M188 13L210 3L232 13L210 23Z" stroke="var(--secondary)" strokeWidth="1.1"/>
- <circle cx="210" cy="13" r="2.5" fill="var(--accent)"/>
- <circle cx="176" cy="13" r="1.4" fill="var(--secondary)"/>
- <circle cx="244" cy="13" r="1.4" fill="var(--secondary)"/>
+ <path className="crestGleam" d="M12 13H52M368 13H408" stroke="var(--secondary)" opacity="0"/>
+ <circle className="crestIris" cx="210" cy="13" r="3"  fill="var(--accent)"/>
+ {[177,243].map(x=><g key={x} transform={'translate('+x+' 13)'}><path className="crestStar" d="M0-5 1-1 5 0 1 1 0 5-1 1-5 0-1-1Z" fill="var(--secondary)"/></g>)}
  </svg>
  </div>
  {s.characters.length?<div className="ritualGrid">{s.characters.map(p=>{
@@ -62,7 +71,12 @@ export function PickCharacter(){
  <label>{t('chronicleTitle')}<input value={title} placeholder={activeChar?.name||t('title')} onChange={e=>setTitle(e.target.value)}/></label>
  <Choice label={t('persona')} value={personaChoice} options={personaOptions} onChange={setPersonaChoice}/>
  </div>
- <div className="ritualReadout"><Brain/><span>{t('startingModel')}:</span><strong>{model.id?model.id.split('/').pop():t('select')}</strong><small>{abbreviated(model.contextLength)}</small><small>{t(mode)}</small></div>
+ <div className="generationFields">
+ <Choice label={t('provider')} value={provider} options={[...providers]} onChange={v=>{const p=v as Provider;setProvider(p);chooseModel(snapshot.catalog[p][0]?.id??'')}}/>
+ <ModelPicker provider={provider} value={model} onChange={chooseModel}/>
+ {selectedModel&&!selectedModel.supportsThinking?<div className="field">{t('mode')}<TwoPass active={stepped} toggle={()=>setStepped(!stepped)}/></div>:
+ <Choice label={t('mode')} options={available.map(v=>[v,t(v as Mode)])} value={mode} onChange={v=>setThinking(v as Mode)}/>}
+ </div>
  </div></Modal>
 }
 function Export({character}:{character:Character}){

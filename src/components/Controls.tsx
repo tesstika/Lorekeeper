@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,useId,type ReactNode,type ButtonHTMLAttributes} from 'react'
 import {createPortal} from 'react-dom'
-import {Check,ChevronDown,X,Search} from 'lucide-react'
+import {Check,ChevronDown,X,Search,Flame} from 'lucide-react'
 import {useStudio} from '../studio'
 import type {Person} from '../domain/state'
 import type {Key} from '../i18n'
@@ -77,7 +77,7 @@ export function Modal({title,children,footer,className='',headerExtra}:{title:st
  const panel=useRef<HTMLDivElement>(null)
  useEffect(()=>{
  const prev=document.activeElement as HTMLElement
- panel.current?.focus({preventScroll:true})
+ if(!panel.current?.contains(prev))panel.current?.focus({preventScroll:true})
  function keyboard(e:KeyboardEvent){
  if(document.querySelector('[data-choice-portal]'))return
  if(e.key==='Escape')show(null)
@@ -93,7 +93,9 @@ export function Modal({title,children,footer,className='',headerExtra}:{title:st
  },[])
  return createPortal(<div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget&&!(e.target instanceof Element&&e.target.closest('[data-choice-portal]')))show(null)}}><div role="dialog" aria-modal aria-label={title} tabIndex={-1} ref={panel} className={'modal'+(className?' '+className:'')}><header><h2>{title}</h2>{headerExtra}<Icon title={t('close')} onClick={()=>show(null)}><X/></Icon></header><div className="modalBody">{children}</div>{footer&&<footer className="modalFoot">{footer}</footer>}</div></div>,document.body)
 }
-export function Confirm({action,detail}:{action:()=>void;detail?:Key}){
+export function Confirm({action,detail,children,cta='remove',title='confirm'}:{action:()=>void;detail?:Key;children?:ReactNode;cta?:Key;title?:Key}){
  const {t,show}=useStudio()
- return <Modal title={t('confirm')} footer={<><button onClick={()=>show(null)}>{t('cancel')}</button><button className="danger" onClick={()=>{action();show(null)}}>{t('remove')}</button></>}>{detail&&<p>{t(detail)}</p>}</Modal>
+ return <Modal className="eraseModal" title={t(title)} footer={<><button onClick={()=>show(null)}>{t('cancel')}</button><button className="danger" onClick={()=>{action();show(null)}}><Flame/>{t(cta)}</button></>}>
+ <div className="ashCrest" aria-hidden="true"><span><Flame/></span></div>
+ {children}{detail&&<p className="eraseWarning">{t(detail)}</p>}</Modal>
 }

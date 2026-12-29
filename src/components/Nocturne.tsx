@@ -43,7 +43,7 @@ export function Nocturne({phase,active}:{phase:Phase;active:boolean}){
  return ()=>{reduced.removeEventListener('change',sync);reset()}
  },[phase,active])
  return <div className={'nocturne'+(phase!=='idle'?' reactive':'')} aria-hidden="true">
- <svg ref={ref} viewBox="0 0 268 206" preserveAspectRatio="xMidYMax slice">
+ <svg ref={ref} viewBox="0 14 268 180" preserveAspectRatio="xMidYMid meet">
  <defs>
  <radialGradient id={skyId}><stop stopColor="var(--edge)" stopOpacity=".38"/><stop offset="1" stopColor="var(--rail)" stopOpacity="0"/></radialGradient>
  <radialGradient id={haloId}><stop stopColor="var(--secondary)" stopOpacity=".46"/><stop offset=".55" stopColor="var(--edge)" stopOpacity=".18"/><stop offset="1" stopColor="var(--rail)" stopOpacity="0"/></radialGradient>
@@ -59,14 +59,16 @@ export function Nocturne({phase,active}:{phase:Phase;active:boolean}){
  <path className="constellation-line" d="M26 84l28-26 33 11 20-38"/>
  <path className="constellation-line" d="M171 50l31 19 34-30 19 23"/>
  </g>
- <path fill="var(--secondary)" d="M146 58a18 18 0 1 0 6 23 15 15 0 0 1-6-23"/>
+ <path className="crescent" transform="translate(0 -5)" fill="var(--secondary)" d="M146 58a18 18 0 1 0 6 23 15 15 0 0 1-6-23"/>
  {dots.map(([cx,cy,r],i)=><circle key={i} className="star-dot" cx={cx} cy={cy} r={r} fill="var(--accent)" opacity=".6"/>)}
  {stars.map(([x,y,sc],i)=><g key={i} transform={`translate(${x} ${y}) scale(${sc})`}><path className="star-diamond" d="M0-5.5Q.55-.55 3.8 0Q.55.55 0 5.5Q-.55.55-3.8 0Q-.55-.55 0-5.5" fill="var(--accent)"/></g>)}
+ <g className="mountains">
  <path fill={`url(#${slopeId})`} stroke="var(--line)" strokeWidth=".7" d="M-5 143 19 126 41 133 74 106 92 123 112 109 133 89 153 112 171 102 189 124 218 109 258 131 277 120v90H-5"/>
  <path fill="var(--panel)" opacity=".88" d="M133 89l-6 15 3 3-18 24 21-13 3 7 8-7 15 7-6-13zm-59 17 2 14-8 8 1 5-15 11 39-20zm97-4 4 17-11 12 25-7zm47 7-5 14 2 3-23 22 43-29z"/>
  <path fill="var(--void)" d="M0 123l28 6 41 21 17-4 32 12 23-9 17-2 39-14 10 5 61-19v92H0"/>
  <path fill="var(--rail)" d="M0 142l50 18 42 3 31 17 65-18 80-20v74H0"/>
  <g>{[[4,119],[13,127],[26,131],[42,138],[58,137],[73,145],[208,141],[229,130],[242,127],[254,131],[266,117]].map(([x,y],i)=><use key={i} href={`#${treeId}`} x={x} y={y}/>)}</g>
+ </g>
  </svg>
  </div>
 }

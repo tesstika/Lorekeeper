@@ -177,6 +177,64 @@ it.each(['offline','error','truncated'])('rejects %s Ollama pulls without report
  return new Response(mode==='error'?'{"error":"missing"}':'{"status":"downloading"}')
  })
  const body=await (await send('pull',{tag:'moondream'})).text()
- expect(body).toContain(mode==='offline'?'ollamaOffline':'providerError')
+ expect(body).toContain(mode==='offline'?'ollamaOffline':mode==='error'?'Ollama · missing':'providerError')
  expect(body).not.toMatch(/event: (catalog|done)/)
+})
+
+async function glm(){
+ const {db,url,send}=await boot()
+ const {state,revision}=db.snapshot()
+ const id='z-ai/glm-5.3-flash'
+ Object.assign(state.chats[0],{model:id,mode:'off'})
+ db.save(state,revision)
+ db.put('OpenRouter',[{...db.catalog().OpenRouter[0],id}])
+ db.setKey('OpenRouter','test-secret')
+ const requests:any[]=[]
+ const original=globalThis.fetch
+ return {requests,run:async(answer:(n:number)=>Response)=>{
+ vi.stubGlobal('fetch',async(input:string,init:RequestInit)=>{
+ if(input.startsWith(url))return original(input,init)
+ requests.push(JSON.parse(init.body as string))
+ return answer(requests.length)
+ })
+ return (await send('generate',{chat:'atlas',revision:revision+1})).text()
+ }}
+}
+it.each([1,2])('retries %i rejected OpenRouter reasoning parameters in order',async(rejections)=>{
+ const {requests,run}=await glm()
+ const output=await run(n=>n<=rejections?
+ Response.json({error:{message:'Provider error',metadata:{raw:'{"error":{"message":"Reasoning is mandatory"}}'}}},{status:n===1?400:422}):
+ new Response('data: {"choices":[{"delta":{"reasoning":"private","content":"story"}}]}\n\n'))
+ expect(requests.map(r=>r.reasoning)).toEqual([{enabled:false},{exclude:true},undefined].slice(0,rejections+1))
+ expect(requests.every(r=>r.model==='z-ai/glm-5.3-flash')).toBe(true)
+ expect(output).toContain('story')
+ expect(output).not.toContain('private')
+})
+it.each([400,401,429])('surfaces OpenRouter HTTP %i with detail and no credential or retry',async status=>{
+ const {requests,run}=await glm()
+ const output=await run(()=>Response.json({error:{message:'Bad request',metadata:{raw:'check quota test-secret'}}},{status}))
+ expect(requests).toHaveLength(1)
+ expect(output).toContain('OpenRouter HTTP '+status)
+ expect(output).toContain('check quota')
+ expect(output).toContain('Bad request')
+ expect(output).not.toContain('test-secret')
+})
+it('stops after three rejections and reports the final error',async()=>{
+ const {requests,run}=await glm()
+ const output=await run(n=>Response.json({error:{message:'unsupported effort '+n}},{status:422}))
+ expect(requests).toHaveLength(3)
+ expect(output).toContain('unsupported effort 3')
+})
+it('exposes local models even if Ollama version lookup fails',async()=>{
+ const {url,db}=await boot()
+ const original=globalThis.fetch
+ vi.stubGlobal('fetch',async(input:string,init:RequestInit)=>{
+ if(input.startsWith(url))return original(input,init)
+ if(input.endsWith('/tags'))return Response.json({models:[{name:'writer:latest'}]})
+ if(input.endsWith('/version'))return new Response('',{status:404})
+ return Response.json({capabilities:['thinking']})
+ })
+ const response=await fetch(url+'providers/ollama/models')
+ expect(await response.json()).toMatchObject({models:[{id:'writer:latest',supportsThinking:true}]})
+ expect(db.catalog().Ollama[0].id).toBe('writer:latest')
 })

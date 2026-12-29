@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url'
 import sharp from 'sharp'
 import {z} from 'zod'
 import {Storage} from './storage.ts'
+import {UpstreamError} from './upstream.ts'
 import {generate,pull,refresh} from './providers.ts'
 import {providers} from '../src/domain/capabilities.ts'
 import {version} from '../src/domain/state.ts'
@@ -49,6 +50,16 @@ export function appFor(db:Storage){
  const {p,key}=req.body
  db.setKey(z.enum(['OpenRouter','UnoRouter']).parse(p),z.string().max(4096).parse(key).trim())
  res.json(true)
+ })
+ app.get('/api/providers/ollama/models',async(_,res)=>{
+ res.set('Cache-Control','no-store')
+ try{
+ const {catalog,version}=await refresh('Ollama',db,AbortSignal.timeout(15000))
+ res.json({models:catalog.Ollama,version})
+ }catch(e){
+ // A missing local daemon is a normal discovery result on cloud-only installations.
+ res.json({unavailable:true,detail:e instanceof UpstreamError?e.message:undefined})
+ }
  })
  app.post('/api/refresh',async(req,res)=>res.json(await refresh(provider.parse(req.body.p),db)))
  app.post('/api/upload',async(req,res)=>res.json(await db.upload(req.body)))
@@ -98,6 +109,7 @@ export function appFor(db:Storage){
  return app
 }
 function errorCode(e:unknown){
+ if(e instanceof UpstreamError)return {detail:e.message}
  const code=e instanceof Error?e.message:''
  return ['invalid','conflict','needKey','needHelper','overflow','noVision','ollamaOffline'].includes(code)?code:code==='http 401'?'needKey':'providerError'
 }

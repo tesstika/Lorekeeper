@@ -23,7 +23,18 @@ for(const name of ['chromium','camoufox']){
  const db=new Storage(dir),server=appFor(db).listen(0,'127.0.0.1')
  await once(server,'listening')
  const url='http://127.0.0.1:'+server.address().port
- let browser
+ let browser,localState='empty',probes=0
+ const realFetch=globalThis.fetch
+ globalThis.fetch=async(input,init)=>{
+ if(localState==='offline')throw Error('offline')
+ if(input.endsWith('/tags')){
+ probes++
+ return Response.json({models:localState==='empty'?[]:[{name:'writer:latest'},{name:'qwen3:8b'}]})
+ }
+ if(input.endsWith('/version'))return Response.json({version:'test'})
+ if(input.endsWith('/show'))return Response.json({model_info:{'llama.context_length':32768},capabilities:JSON.parse(init.body).model==='qwen3:8b'?['thinking']:[]})
+ throw Error('Unexpected upstream request')
+ }
  try{
  browser=name==='chromium'?await chromium.launch({args:['--enable-unsafe-swiftshader','--enable-precise-memory-info']}):await firefox.launch({env:{...process.env,CAMOU_CONFIG_1:JSON.stringify({allowMainWorld:true})},executablePath:camou,firefoxUserPrefs:{'webgl.disabled':false}})
  const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'})
@@ -40,6 +51,10 @@ for(const name of ['chromium','camoufox']){
  await page.waitForFunction(()=>Number(document.querySelector('canvas')?.dataset.frames)>4,undefined,{timeout:25000})
  const click=selector=>page.locator(selector).first().click()
  const wait=ms=>page.waitForTimeout(ms)
+ async function choose(selector,label){
+ await click(selector)
+ await page.locator('.options [role=option]').filter({hasText:label}).first().click()
+ }
  async function shot(file){
  if(name!=='chromium')return
  await page.evaluate(()=>document.fonts.ready)
@@ -152,6 +167,50 @@ for(const name of ['chromium','camoufox']){
  else await click('.caption')
  assert.equal(await page.locator('.options').count(),0)
  }
+ assert(probes>0)
+ for(const action of ['edit','delete']){
+ await click('.user [data-action="'+action+'-message"]')
+ await page.waitForSelector('.modal')
+ await checkLayout()
+ await shot('modal-'+action+'-message-1440')
+ if(action==='edit'){
+ const count=await page.locator('.editHead small').innerText()
+ await page.locator('.editTurn textarea').fill('Revised')
+ assert.notEqual(await page.locator('.editHead small').innerText(),count)
+ }
+ await page.keyboard.press('Escape')
+ }
+ const provider='.inspector [aria-label="Provider"]'
+ await choose(provider,'Ollama')
+ await page.getByText(/No local Ollama models/).waitFor()
+ localState='offline'
+ await click('.localHint .icon')
+ await page.getByText(/Cannot reach Ollama/).waitFor()
+ await click('.localHint .link')
+ await page.waitForSelector('#ollama')
+ await wait(450)
+ assert(await page.locator('#ollama').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+ await nav('chronicles')
+ await page.getByText(/Cannot reach Ollama/).waitFor()
+ localState='installed'
+ await click('.localHint .icon')
+ await page.waitForSelector('.inspector .modelPicker .choice')
+ await page.locator('.inspector .modelPicker').getByText('writer:latest').waitFor()
+ await click('.quick .twoPass')
+ assert.equal(await page.locator('.inspector .twoPass').getAttribute('aria-pressed'),'true')
+ await page.mouse.move(2,2)
+ await shot('inspector-ollama-twopass-1440')
+ await click('.inspector .twoPass')
+ assert.equal(await page.locator('.quick .twoPass').getAttribute('aria-pressed'),'false')
+ await click('.helperLink')
+ await page.waitForSelector('#helper')
+ await wait(450)
+ assert(await page.locator('#helper').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+ await choose('#helper .choice','qwen3')
+ await nav('chronicles')
+ assert.equal(db.snapshot().state.helper,'qwen3:8b')
+ assert.equal(db.snapshot().state.chats[0].model,'writer:latest')
+ await choose(provider,'OpenRouter')
  // Capture Magical New Chronicle Ritual modal
  await click('[data-action="new-chronicle"]')
  await page.waitForSelector('.ritualModal')
@@ -162,6 +221,11 @@ for(const name of ['chromium','camoufox']){
  assert.equal(await greeting.locator('blockquote').count(),1)
  assert.deepEqual(await page.locator('.greetingTabs button').allTextContents(),['Opening I','Opening II'])
  assert.equal(await page.locator('.ritualGrid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').filter(v=>parseFloat(v)>0).length),2)
+ await wait(1100)
+ const iris=()=>page.locator('.crestIris').evaluate(el=>getComputedStyle(el).opacity)
+ const opacity=await iris()
+ await wait(280)
+ assert.notEqual(await iris(),opacity)
  await shot('new-chronicle-ritual-1440')
  await click('.greetingTabs button:last-child')
  assert.match(await greeting.textContent(),/which star/)
@@ -175,12 +239,19 @@ for(const name of ['chromium','camoufox']){
  if(width===390){
  // Verify mobile rail landscape never overlaps chronicle entries
  await click('main header button:first-child');await wait(380)
- const noOverlap=await page.evaluate(()=>{
- const entries=document.querySelector('.entries').getBoundingClientRect()
- const nocturne=document.querySelector('.nocturne').getBoundingClientRect()
- return nocturne.top>=entries.bottom-1
+ for(const viewport of [720,844]){
+ await page.setViewportSize({width,height:viewport})
+ await wait(280)
+ const bounds=await page.evaluate(()=>{
+ const box=selector=>{const {top,bottom}=document.querySelector(selector).getBoundingClientRect();return [top,bottom]}
+ return {entries:box('.entries'),scene:box('.nocturne'),moon:box('.crescent'),footer:box('.foot')}
  })
- assert.equal(noOverlap,true)
+ assert(bounds.entries[1]<=bounds.scene[0]&&bounds.scene[1]<=bounds.footer[0])
+ assert(bounds.moon[0]>=bounds.scene[0]&&bounds.moon[1]<=bounds.scene[1])
+ for(const [top,bottom] of Object.values(bounds))assert(top>=0&&bottom>top&&bottom<=viewport)
+ checks.push({name,lang,viewport,bounds})
+ if(lang==='en'&&viewport===720)await shot('mobile-sidebar-390')
+ }
  await page.keyboard.press('Escape');await wait(250)
  }
  await nav('characters');await page.waitForSelector('.card')
@@ -291,9 +362,18 @@ for(const name of ['chromium','camoufox']){
  await click('[data-action="new-chronicle"]')
  await page.keyboard.press('Escape')
  }
+ await wait(300)
+ assert.equal(await timers(),baseline)
  await click('[data-action="new-chronicle"]')
+ await choose('.generationFields [aria-label="Provider"]','Ollama')
+ await choose('.generationFields .modelPicker .choice','qwen3')
+ await choose('.generationFields [aria-label="Thinking mode"]',/^On$/)
+ await page.locator('.ritualFields input').fill('The Drowned Observatory')
  await click('.ritualCta')
  await page.waitForSelector('.entry:not([data-chat=atlas])')
+ await wait(250)
+ const created=db.snapshot().state.chats[0]
+ assert.deepEqual([created.provider,created.model,created.mode,created.stepped],['Ollama','qwen3:8b','on',false])
  const manage='.entry:not([data-chat=atlas]) .icon'
  for(const archived of [true,false]){
  await click(manage)
@@ -302,7 +382,9 @@ for(const name of ['chromium','camoufox']){
  assert.equal(!!db.snapshot().state.chats[0].archived,archived)
  }
  await click(manage)
+ await shot('modal-manage-chronicle-1440')
  await click('.modalFoot .icon')
+ await shot('modal-delete-chronicle-1440')
  await click('.modalFoot .danger')
  await page.waitForSelector('body>canvas',{state:'attached'})
  await page.waitForSelector('body>canvas',{state:'detached'})
@@ -369,6 +451,9 @@ for(const name of ['chromium','camoufox']){
  await page.waitForSelector('article')
  await wait(500)
  await click('.veil button');await wait(350)
+ await click('main header button:first-child')
+ await click('[data-action="new-chronicle"]')
+ await page.waitForSelector('.crestIris',{state:'attached'})
  const reduced=await page.evaluate(()=>({frames:window.frameRequests,rendered:Number(document.querySelector('canvas').dataset.frames||0),animations:document.getAnimations().length,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches}))
  console.log(name,reduced)
  assert.deepEqual(reduced,{frames:0,rendered:0,animations:0,reduce:true})
@@ -380,6 +465,7 @@ for(const name of ['chromium','camoufox']){
  await high.close()
  }
  }finally{
+ globalThis.fetch=realFetch
  await browser?.close()
  server.closeAllConnections();server.close();db.db.close()
  rmSync(dir,{recursive:true,force:true})

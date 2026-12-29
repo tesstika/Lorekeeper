@@ -2,22 +2,33 @@ import {ollamaModel,routerModel,thinkingWire,resolveInstalledOllamaTag,overrideM
 import {normalizeSystemPlacement,prompt,type Message} from '../src/domain/context.ts'
 import {modelKey,type State,type Chat,type Catalog} from '../src/domain/state.ts'
 import {frames,consume,type Emit} from './stream.ts'
+import {UpstreamError} from './upstream.ts'
 import type {Storage} from './storage.ts'
 const base={OpenRouter:'https://openrouter.ai/api/v1',UnoRouter:'https://api.unorouter.com/v1',Ollama:(process.env.OLLAMA_BASE_URL||'http://127.0.0.1:11434').replace(/\/$/,'')+'/api'}
-function request(p:Provider,path:string,key:string,signal:AbortSignal,body?:object){
- return fetch(base[p]+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...key?{Authorization:'Bearer '+key}:{}},signal,body:body?JSON.stringify(body):undefined,redirect:'error'})
+async function request(p:Provider,path:string,key:string,signal:AbortSignal,body?:object){
+ const response=await fetch(base[p]+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...key?{Authorization:'Bearer '+key}:{}},signal,body:body?JSON.stringify(body):undefined,redirect:'error'}).catch(()=>{
+ if(signal.aborted&&signal.reason?.name!=='TimeoutError')signal.throwIfAborted()
+ if(p==='Ollama')throw Error('ollamaOffline')
+ throw new UpstreamError(p,0,signal.aborted?'Request timed out':'Cannot reach provider')
+ })
+ if(!response.ok){
+ const text=await response.text()
+ let body:unknown=text||response.statusText
+ try{body=JSON.parse(text)}catch{/* Plain-text upstream error. */}
+ throw new UpstreamError(p,response.status,body,key)
+ }
+ return response
 }
 async function probe(p:Provider,path:string,key='',body?:object,signal?:AbortSignal){
  const timeout=AbortSignal.timeout(15000)
  const r=await request(p,path,key,signal?AbortSignal.any([timeout,signal]):timeout,body)
- if(!r.ok)throw Error('http '+r.status)
  return await r.json() as any
 }
 export async function refresh(p:Provider,db:Storage,signal?:AbortSignal){
  const catalog=db.catalog()
  let version=''
  if(p==='Ollama'){
- const [tags,status]=await Promise.all([probe(p,'/tags','',undefined,signal),probe(p,'/version','',undefined,signal)])
+ const [tags,status]=await Promise.all([probe(p,'/tags','',undefined,signal),probe(p,'/version','',undefined,signal).catch(()=>({version:''}))])
  version=status.version
  const models:Model[]=[]
  for(const {name} of tags.models){
@@ -42,13 +53,10 @@ export async function refresh(p:Provider,db:Storage,signal?:AbortSignal){
  return {catalog:db.catalog(),version}
 }
 export async function pull(tag:string,signal:AbortSignal,emit:Emit,db:Storage){
- const res=await request('Ollama','/pull','',signal,{model:tag,stream:true}).catch(()=>{
- signal.throwIfAborted()
- throw Error('ollamaOffline')
- })
+ const res=await request('Ollama','/pull','',signal,{model:tag,stream:true})
  let success=false,percent=0
  for await(const f of frames(res)){
- if(f.error)throw Error('providerError')
+ if(f.error)throw new UpstreamError('Ollama',0,f.error)
  success=f.status==='success'
  if(success)percent=100
  else if(f.total>0&&Number.isFinite(f.completed))percent=Math.min(100,Math.max(0,Math.round(f.completed*100/f.total)))
@@ -81,7 +89,6 @@ async function withImages(db:Storage,s:State,m:Model,msg:Message,signal:AbortSig
  let caption=db.get(key)
  if(!caption){
  const r=await request('Ollama','/chat','',signal,{model:'moondream',stream:false,options:{num_ctx:Math.min(2048,db.catalog().Ollama.find(x=>x.id.split(':')[0]==='moondream')?.contextLength??2048)},messages:[{role:'user',content:s.captionPrompt,images:[img]}]})
- if(!r.ok)throw Error('providerError')
  caption=((await r.json()) as any).message.content
  db.put(key,caption)
  }
@@ -108,6 +115,21 @@ export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit
  msgs=[{...msgs[0],content:msgs[0].content+'\n'+notes},...msgs.slice(1)]
  }
  const messages=await Promise.all(msgs.map(msg=>withImages(db,s,m,msg,signal)))
- const res=await request(m.provider,local?'/chat':'/chat/completions',key,local?signal:AbortSignal.any([signal,AbortSignal.timeout(600000)]),payload(m,plan,messages))
- await consume(res,emit)
+ const body=payload(m,plan,messages)
+ const timeout=local?signal:AbortSignal.any([signal,AbortSignal.timeout(600000)])
+ const off=m.provider==='OpenRouter'&&plan.mode==='off'
+ const attempts:object[]=[body]
+ if(off)attempts.push({...body,reasoning:{exclude:true}},{...body,reasoning:undefined})
+ for(const attempt of attempts){
+ let res:Response
+ try{
+ res=await request(m.provider,local?'/chat':'/chat/completions',key,timeout,attempt)
+ }catch(e){
+ // Retry only before a stream starts. Never duplicate a partial completion.
+ if(attempt!==attempts.at(-1)&&e instanceof UpstreamError&&[400,422].includes(e.status)&&/reasoning|effort|thinking|mandatory/i.test(e.message))continue
+ throw e
+ }
+ await consume(res,(kind,value)=>{if(!off||kind!=='thought_delta')emit(kind,value)},m.provider,key)
+ return
+ }
 }

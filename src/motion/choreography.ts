@@ -55,8 +55,11 @@ export function ritualEntrance(root:HTMLElement|null){
  const crest=root.querySelectorAll<SVGGeometryElement>('.crestLine')
  const tl=createTimeline()
  if(crest.length)tl.add(createDrawable(crest),{draw:['0 0','0 1'],duration:780,delay:stagger(80),ease:'out(3)'},0)
+ const iris=animate(root.querySelectorAll('.crestIris'),{scale:[.85,1.3],opacity:[.65,1],delay:700,duration:2600,alternate:true,loop:true,ease:'inOut(2)'})
+ const stars=animate(root.querySelectorAll('.crestStar'),{scale:[.7,1.18],opacity:[.45,1],delay:stagger(1100,{start:680}),duration:2200,alternate:true,loop:true,ease:'inOut(2)'})
+ const gleam=animate(root.querySelectorAll('.crestGleam'),{opacity:[0,.9,0],scaleX:[.55,.82],delay:860,duration:4400,alternate:true,loop:true,ease:'inOut(2)'})
  if(cards.length)tl.add(cards,{opacity:[0,1],y:[10,0],scale:[.97,1],delay:stagger(55),duration:360,ease:'out(3)'},60)
- return untilStopped(()=>{tl.revert()})
+ return untilStopped(()=>{iris.revert();stars.revert();gleam.revert();tl.revert()})
 }
 export function bloom(el:HTMLElement|null):Promise<void>{
  if(!el||!motion())return Promise.resolve()
