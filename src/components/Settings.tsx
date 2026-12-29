@@ -1,4 +1,5 @@
-import {useRef,useState} from 'react'
+import {useMoondream} from './Moondream'
+import {useState} from 'react'
 import {RefreshCw,KeyRound,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2,Palette} from 'lucide-react'
 import {useStudio} from '../studio'
 import {api,flush,stream} from '../api'
@@ -65,27 +66,13 @@ export function Language({compact=false}){
  return <Choice compact={compact} label={t('language')} value={s.language} options={ [['en','English'],['ru','Русский']] } onChange={v=>update(d=>{d.language=v as State['language']})}/>
 }
 export function Settings(){
- const {t,s,theme,snapshot,setSnapshot,update,show,error,setNotice}=useStudio()
- const [mdPulling,setMdPulling]=useState(false),[mdPercent,setMdPercent]=useState(0),[mdStatus,setMdStatus]=useState('')
- const mdAbort=useRef<AbortController|null>(null)
+ const {t,s,theme,snapshot,update,show,error,setNotice}=useStudio()
+ const {installed,download,meter,cancel}=useMoondream()
  const patch=(changes:Partial<State>)=>update(d=>Object.assign(d,changes))
  const options:Mode[]=['auto','off','on',...efforts,'budget']
  async function importOld(){
  try{await flush();const count=await api('import/lorekeeper-old',{});show(<Modal title={t('importOld')} footer={<button className="primary" onClick={()=>location.reload()}>{t('ready')}</button>}><p>{t('imported')} · {count}</p></Modal>)}catch(e){error(e)}
  }
- async function downloadMoondream(){
- const ac=new AbortController();mdAbort.current=ac
- setMdPulling(true);setMdPercent(0);setMdStatus(t('loading'))
- try{
- await stream('pull',{tag:'moondream'},(event,data)=>{
- if(event==='progress'){setMdPercent(data.percent??0);setMdStatus(data.status||t('loading'))}
- if(event==='catalog')setSnapshot(x=>({...x,catalog:data.catalog,version:data.version||x.version}))
- },ac.signal)
- setNotice(t('installed'))
- }catch(e){error(e)}
- finally{mdAbort.current=null;setMdPulling(false)}
- }
- const installed=snapshot.catalog.Ollama.some(m=>m.id.split(':')[0]==='moondream')
  return <div className="settings"><div>
  <section className="section"><h2><Monitor/>{t('display')}</h2>
  <Language/>
@@ -96,6 +83,7 @@ export function Settings(){
  return <button key={id} type="button" role="radio" aria-checked={active} data-theme-pick={id} className={'themeSwatch'+(active?' active':'')} onClick={()=>patch({theme:id})}>
  <span className="swatchDots">{meta.swatches.map((hex,i)=><i key={i} style={{background:hex}}/>)}</span>
  <span className="swatchName">{t(('theme_'+id) as Key)}</span>
+ {id==='obsidian'&&<small className="pill">{t('baseTheme')}</small>}
  </button>
  })}
  </div></div>
@@ -109,9 +97,9 @@ export function Settings(){
  <Overrides/></section>
  <section className="section"><h2><Image/>{t('caption')}</h2>
  <div className="inline"><label className="check"><input type="checkbox" checked={s.caption} onChange={e=>patch({caption:e.target.checked})}/>Moondream2 · {t(installed?'installed':'notInstalled')}</label>
- {!installed&&!mdPulling&&<button type="button" onClick={()=>void downloadMoondream()}><Download/>{t('downloadMoondream')}</button>}
- {mdPulling&&<button type="button" onClick={()=>mdAbort.current?.abort()}>{t('cancel')}</button>}</div>
- {mdPulling&&<div className="pullProgress"><div className="progressTrack"><div className="progressFill" style={{width:mdPercent+'%'}}/></div><small>{mdStatus} · {mdPercent}%</small></div>}
+ {!installed&&!meter&&<button type="button" data-action="moondream" onClick={()=>void download(()=>setNotice(t('installed')))}><Download/>{t('downloadMoondream')}</button>}
+ {meter&&<button type="button" onClick={cancel}>{t('cancel')}</button>}</div>
+ {meter}
  <label>{t('captionPrompt')}<textarea value={s.captionPrompt} onChange={e=>patch({captionPrompt:e.target.value})}/></label></section></div>
  <div><section className="section"><h2><KeyRound/>{t('providers')}</h2>{providers.map(p=><ProviderPanel p={p} key={p}/>)}</section>
  <section className="section"><h2><SlidersHorizontal/>{t('presets')}</h2>{s.presets.map(p=><div className="presetRow inline" key={p.id}><span>{p.name}</span><Icon title={t('edit')} onClick={()=>show(<PresetForm initial={p}/>)}><Pencil/></Icon><Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>update(d=>{d.presets=d.presets.filter(x=>x.id!==p.id);d.chats.forEach(c=>{if(c.preset===p.id)c.preset=''})})}/>)}><Trash2/></Icon></div>)}

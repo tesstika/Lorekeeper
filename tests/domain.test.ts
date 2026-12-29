@@ -2,7 +2,9 @@ import {describe,it,expect} from 'vitest'
 import {ollamaModel,routerModel,overrideModel,modes,thinkingWire,resolveInstalledOllamaTag,efforts} from '../src/domain/capabilities'
 import {estimate,prompt,personaBlock,characterTokens,normalizeSystemPlacement,normalizeTrailingAssistants} from '../src/domain/context'
 import {identity,modelKey} from '../src/domain/state'
-import {isTheme,themeIds} from '../src/domain/themes'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
+import {isTheme,themeIds,themeCatalog} from '../src/domain/themes'
 import {seed,starter} from '../server/seed'
 import {payload} from '../server/providers'
 import {consume,ThinkSplit} from '../server/stream'
@@ -111,9 +113,10 @@ describe('context',()=>{
  expect(block).toContain('Notes:')
  s.template='{{user}} -> {{personaDescription}}'
  expect(prompt(s,c,starter).messages[0].content).toContain('cracked astrolabe')
- expect(defaultPersonaLabel(s.personas,s.defaultPersona,k=>labels.en[k])).toBe('Default (Mira)')
- expect(defaultPersonaLabel(s.personas,s.defaultPersona,k=>labels.ru[k])).toBe('По умолчанию (Mira)')
- expect(defaultPersonaLabel(s.personas,'',k=>labels.en[k])).toBe('Default (None)')
+ expect(defaultPersonaLabel(s.personas,s.defaultPersona,k=>labels.en[k])).toBe('Mira (default)')
+ expect(defaultPersonaLabel(s.personas,s.defaultPersona,k=>labels.ru[k])).toBe('Mira (по умолч.)')
+ expect(defaultPersonaLabel(s.personas,'',k=>labels.en[k])).toBe('None (default)')
+ expect(defaultPersonaLabel(s.personas,'',k=>labels.ru[k])).toBe('Нет (по умолч.)')
  expect(characterTokens(s.characters[0])).toBeGreaterThan(20)
  expect(themeIds).toHaveLength(5)
  expect(isTheme('grimoire')).toBe(true)
@@ -132,4 +135,15 @@ it('EN and RU keys are identical and populated',()=>{
  expect(modelCount(5,'ru')).toBe('5 моделей')
  expect(modelCount(11,'ru')).toBe('11 моделей')
  expect(modelCount(21,'ru')).toBe('21 модель')
+})
+
+it.each(themeIds)('applies %s before the app loads with matching browser chrome',id=>{
+ const root={dataset:{},style:{}}
+ const meta:Record<string,string>={}
+ const document={documentElement:root,querySelector:()=>({setAttribute:(k:string,v:string)=>{meta[k]=v}})}
+ const localStorage={getItem:(key:string)=>key==='lorekeeper:theme'?id:null}
+ runInNewContext(readFileSync('public/theme.js','utf8'),{localStorage,document})
+ const background=themeCatalog[id].swatches[0]
+ expect(root).toEqual({dataset:{theme:id},style:{background}})
+ expect(meta.content).toBe(background)
 })

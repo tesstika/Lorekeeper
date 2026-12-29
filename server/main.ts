@@ -72,7 +72,7 @@ export function appFor(db:Storage){
  if(!pulling&&(!chat||revision!==req.body.revision))return res.status(409).json({error:'conflict'})
  const tag=pulling?z.string().trim().min(1).max(512).parse(req.body.tag):''
  const slot=pulling?'pull':'chat/'+chat!.id
- if(active.has(slot))return res.status(409).json({error:'busy'})
+ if(active.has(slot))return res.status(409).json({error:pulling?'pullBusy':'busy'})
  active.add(slot)
  const ac=new AbortController()
  res.on('close',()=>ac.abort())
@@ -99,7 +99,7 @@ export function appFor(db:Storage){
 }
 function errorCode(e:unknown){
  const code=e instanceof Error?e.message:''
- return ['invalid','conflict','needKey','needHelper','overflow','noVision'].includes(code)?code:code==='http 401'?'needKey':'providerError'
+ return ['invalid','conflict','needKey','needHelper','overflow','noVision','ollamaOffline'].includes(code)?code:code==='http 401'?'needKey':'providerError'
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const port=Number(process.env.PORT??3000),host=process.argv.includes('--lan')?'0.0.0.0':'127.0.0.1'

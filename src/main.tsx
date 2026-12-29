@@ -9,7 +9,7 @@ import {Inspector} from './components/Inspector'
 import {Reading} from './components/Reading'
 import {Codex,CodexActions,PickCharacter} from './components/Codex'
 import {Settings,Language} from './components/Settings'
-import {Icon,Modal,Portrait,Confirm} from './components/Controls'
+import {Icon,Mark,Modal,Portrait,Confirm} from './components/Controls'
 import {archiveSweep,disintegrate,reveal} from './motion/choreography'
 import type {Chat} from './domain/state'
 import './styles.css'
@@ -39,7 +39,7 @@ function Rail(){
  const {s,c,view,t,navigate,setLeft,show,update,pending}=useStudio()
  const [query,filter]=useState(''),[status,choose]=useState('all')
  const list=s.chats.filter(q=>(q.title+' '+s.characters.find(a=>a.id===q.character)?.name).toLowerCase().includes(query.toLowerCase())&&(status==='all'||!!q.archived===(status==='archived')))
- return <aside className="rail"><header><img src="/mark.svg" alt=""/><h1>Lorekeeper</h1><Icon title={t('navigation')} onClick={()=>setLeft(false)}><PanelLeftClose/></Icon></header>
+ return <aside className="rail"><header><Mark className="brandMark"/><h1>Lorekeeper</h1><Icon title={t('navigation')} onClick={()=>setLeft(false)}><PanelLeftClose/></Icon></header>
  <nav>{(Object.keys(views) as View[]).map(k=>{const Symbol=views[k];return <button key={k} data-nav={k} className={view===k?'selected':''} onClick={()=>navigate(k)}><Symbol/>{t(k)}</button>})}</nav>
  <div className="library"><button className="primary" data-action="new-chronicle" onClick={()=>show(<PickCharacter/>)}><Plus/>{t('newChat')}</button>
  <div className="search"><Search/><input placeholder={t('search')} aria-label={t('search')} value={query} onChange={e=>filter(e.target.value)}/></div>

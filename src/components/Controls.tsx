@@ -7,8 +7,14 @@ import type {Key} from '../i18n'
 export function Icon({title,children,...rest}:ButtonHTMLAttributes<HTMLButtonElement>){
  return <button type="button" className="icon" title={title} aria-label={title} {...rest}>{children}</button>
 }
+export function Mark({className}:{className?:string}){
+ return <svg className={className} aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="var(--accent)">
+ <path d="M24 2 43 23 24 46 5 23Z M24 8 33 23 24 40 15 23Z M2 23h44"/>
+ <path stroke="var(--secondary)" fill="var(--secondary)" d="M24 12q1 10 10 11-9 1-10 11-2-10-10-11 9-1 10-11"/>
+ </svg>
+}
 export function Portrait({person}:{person?:Person}){
- return <img className="avatar" alt="" src={person?.avatar||'/mark.svg'}/>
+ return person?.avatar?<img className="avatar" alt="" src={person.avatar}/>:<Mark className="avatar"/>
 }
 export function Field({label,stacked=false,children}:{label:string;stacked?:boolean;children:ReactNode}){
  return <div className={'field'+(stacked?' stacked':'')}><span>{label}</span>{children}</div>

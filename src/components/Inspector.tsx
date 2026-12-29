@@ -52,7 +52,7 @@ export function Inspector(){
  <section><div className="caption"><SlidersHorizontal/>{t('configuration')}</div>
  <Choice label={t('provider')} value={c.provider} options={[...providers]} onChange={v=>patch({provider:v as Provider,model:snapshot.catalog[v as Provider][0]?.id??'',context:undefined,mode:undefined})}/>
  <Choice label={t('model')} stacked search options={modelOptions(models,t)} value={c.model} onChange={model=>patch({model,context:undefined,mode:undefined})}/>
- <Choice label={t('persona')} value={c.personaNone?'none':c.persona||''} options={[[ '',defaultPersonaLabel(s.personas,s.defaultPersona,t)],['none',t('none')],...s.personas.map(p=>[p.id,p.name] as Option)]} onChange={v=>patch({personaNone:v==='none',persona:v==='none'?'':v})}/>
+ <Choice stacked label={t('persona')} value={c.personaNone?'none':c.persona||''} options={[[ '',defaultPersonaLabel(s.personas,s.defaultPersona,t)],['none',t('none')],...s.personas.map(p=>[p.id,p.name] as Option)]} onChange={v=>patch({personaNone:v==='none',persona:v==='none'?'':v})}/>
  <Choice label={t('preset')} value={c.preset||''} options={[[ '',t('default')],...s.presets.map(p=>[p.id,p.name] as Option)]} onChange={preset=>patch({preset,maxTokens:undefined,temperature:undefined})}/>
  <Choice label={t('contextBudget')} value={String(c.context||'')} options={[[ '',t('auto')+' · '+fmt(m.contextLength)],...sizes.map(n=>[String(n),fmt(n)] as Option)]} onChange={v=>patch({context:+v||undefined})}/>
  <Range label={t('temperature')} max={2} step={.01} value={c.temperature??sample.temperature} display={(c.temperature??sample.temperature).toFixed(2)} onChange={temperature=>patch({temperature})}/>

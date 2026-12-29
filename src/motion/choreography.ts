@@ -2,29 +2,40 @@ import {animate,createTimeline,stagger,createAnimatable,engine} from 'animejs'
 import {createDrawable} from 'animejs/svg'
 export const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 engine.useDefaultMainLoop=false
+// Resolve user actions synchronously if the render loop stops mid-transition.
+const pending=new Set<()=>void>()
+export function finishMotion(){
+ for(const finish of pending)finish()
+ pending.clear()
+}
+function untilStopped(cleanup:()=>void){
+ pending.add(cleanup)
+ return ()=>{if(pending.delete(cleanup))cleanup()}
+}
 export function motion(){return !reduced.matches&&document.documentElement.dataset.motion!=='off'}
 export function reveal(root:Element|null){
  if(!root||!motion())return
  const targets=root.querySelectorAll('.card,.entry,.section')
  const tl=createTimeline().add(root,{opacity:[.55,1],duration:220})
  if(targets.length)tl.add(targets,{opacity:[0,1],y:[8,0],delay:stagger(45),duration:380,ease:'out(3)'},0)
- return ()=>{tl.revert()}
+ return untilStopped(()=>{tl.revert()})
 }
 export function entrance(el:HTMLElement|null){
  if(!el||!motion())return
  const tl=createTimeline().add(el,{opacity:[.35,1],y:[6,0],duration:360,ease:'out(3)'})
- return ()=>{tl.revert()}
+ return untilStopped(()=>{tl.revert()})
 }
 export function trace(path:SVGPathElement){
  if(!motion())return
  const a=animate(createDrawable(path),{draw:['0 0','0 1'],duration:950,ease:'inOut(2)'})
- return ()=>{a.revert()}
+ return untilStopped(()=>{a.revert()})
 }
 export function fold(el:HTMLDivElement,open:boolean){
  const height=open?el.scrollHeight:0
  if(!motion()){el.style.height=height+'px';return}
  const a=animate(el,{height,duration:260,ease:'out(3)',onComplete:()=>{if(open)el.style.height='auto'}})
- return ()=>{a.cancel()}
+ const finish=()=>{a.cancel();el.style.height=open?'auto':'0px'}
+ return untilStopped(finish)
 }
 export function tilt(el:HTMLElement){
  if(!motion())return
@@ -36,7 +47,7 @@ export function tilt(el:HTMLElement){
  }
  const leave=()=>{a.rotateX(0);a.rotateY(0)}
  el.addEventListener('pointermove',move);el.addEventListener('pointerleave',leave)
- return ()=>{a.revert();el.removeEventListener('pointermove',move);el.removeEventListener('pointerleave',leave)}
+ return untilStopped(()=>{a.revert();el.removeEventListener('pointermove',move);el.removeEventListener('pointerleave',leave)})
 }
 export function ritualEntrance(root:HTMLElement|null){
  if(!root||!motion())return
@@ -45,12 +56,14 @@ export function ritualEntrance(root:HTMLElement|null){
  const tl=createTimeline()
  if(crest.length)tl.add(createDrawable(crest),{draw:['0 0','0 1'],duration:780,delay:stagger(80),ease:'out(3)'},0)
  if(cards.length)tl.add(cards,{opacity:[0,1],y:[10,0],scale:[.97,1],delay:stagger(55),duration:360,ease:'out(3)'},60)
- return ()=>{tl.revert()}
+ return untilStopped(()=>{tl.revert()})
 }
 export function bloom(el:HTMLElement|null):Promise<void>{
  if(!el||!motion())return Promise.resolve()
  return new Promise(resolve=>{
- animate(el,{scale:[1,1.03,1],filter:['brightness(1)','brightness(1.32)','brightness(1)'],duration:280,ease:'out(3)',onComplete:()=>resolve()})
+ const finish=()=>{pending.delete(finish);a.revert();resolve()}
+ const a=animate(el,{scale:[1,1.03,1],filter:['brightness(1)','brightness(1.32)','brightness(1)'],duration:280,ease:'out(3)',onComplete:finish})
+ pending.add(finish)
  })
 }
 export function archiveSweep(el:HTMLElement|null):Promise<void>{
@@ -59,10 +72,11 @@ export function archiveSweep(el:HTMLElement|null):Promise<void>{
  el.style.overflow='hidden'
  el.style.height=h+'px'
  return new Promise(resolve=>{
- const tl=createTimeline({
- onComplete:()=>{tl.revert();el.style.overflow='';el.style.height='';resolve()}
- })
- tl.add(el,{x:[0,22],opacity:[1,.25],boxShadow:['inset 0 0 0 1px rgba(208,159,255,0)','inset 0 0 0 1px rgba(208,159,255,.7)'],duration:190,ease:'inOut(2)'})
+ const finish=()=>{pending.delete(finish);tl.revert();el.style.overflow='';el.style.height='';resolve()}
+ const tl=createTimeline({onComplete:finish})
+ pending.add(finish)
+ const edge=getComputedStyle(el).getPropertyValue('--edge').trim()
+ tl.add(el,{x:[0,22],opacity:[1,.25],boxShadow:['inset 0 0 0 1px '+edge+'00','inset 0 0 0 1px '+edge+'b3'],duration:190,ease:'inOut(2)'})
  tl.add(el,{height:[h,0],opacity:[.25,0],paddingTop:0,paddingBottom:0,marginTop:0,marginBottom:0,duration:170,ease:'out(3)'})
  })
 }
@@ -78,7 +92,7 @@ export function disintegrate(el:HTMLElement|null):Promise<void>{
  const ctx=canvas.getContext('2d')!
  ctx.scale(dpr,dpr)
  const styles=getComputedStyle(document.documentElement)
- const palette=[styles.getPropertyValue('--purple').trim()||'#e3c3ff',styles.getPropertyValue('--gold').trim()||'#e8c98a',styles.getPropertyValue('--dim').trim()||'#b3a8b8','#4b4054']
+ const palette=['--accent','--secondary','--dim','--border-strong'].map(key=>styles.getPropertyValue(key).trim())
  const particles=Array.from({length:115},()=>{
  const ember=Math.random()<.42
  return {
@@ -98,9 +112,9 @@ export function disintegrate(el:HTMLElement|null):Promise<void>{
  el.style.height=h+'px'
  const state={t:0}
  return new Promise(resolve=>{
- const tl=createTimeline({
- onComplete:()=>{tl.revert();canvas.remove();el.style.overflow='';el.style.height='';resolve()}
- })
+ const finish=()=>{pending.delete(finish);tl.revert();canvas.remove();el.style.overflow='';el.style.height='';resolve()}
+ const tl=createTimeline({onComplete:finish})
+ pending.add(finish)
  tl.add(el,{opacity:[1,0],scale:[1,.96],duration:260,ease:'in(2)'},0)
  tl.add(el,{height:[h,0],paddingTop:0,paddingBottom:0,marginTop:0,marginBottom:0,duration:280,ease:'out(3)'},210)
  tl.add(state,{t:[0,1],duration:650,ease:'linear',onUpdate:()=>{

@@ -1,4 +1,4 @@
-import {createContext,useContext,useRef,useState,useEffect,type ReactNode} from 'react'
+import {createContext,useContext,useRef,useState,useEffect,useLayoutEffect,type ReactNode} from 'react'
 import {labels,type T,type Key} from './i18n'
 import {load,patchMessage,persist,stream} from './api'
 import {modelKey,version,createId,type Chat,type State,type Version} from './domain/state'
@@ -31,13 +31,13 @@ export function useController(initial:Snapshot){
  setSnapshot(x=>({...x,state:draft}))
  persist(draft).catch(error)
  }
- useEffect(()=>{
+ useLayoutEffect(()=>{
  document.documentElement.lang=s.language
  document.documentElement.style.setProperty('--scale',String(s.scale/100))
  document.documentElement.dataset.theme=theme
- document.documentElement.style.background=themeCatalog[theme].voidHex
+ document.documentElement.style.background=themeCatalog[theme].swatches[0]
  const meta=document.querySelector('meta[name=theme-color]')
- if(meta)meta.setAttribute('content',themeCatalog[theme].voidHex)
+ if(meta)meta.setAttribute('content',themeCatalog[theme].swatches[0])
  try{localStorage.setItem('lorekeeper:theme',theme)}catch{}
  },[s.language,s.scale,theme])
  useEffect(()=>{const timer=setTimeout(()=>setNotice(''),4500);return ()=>clearTimeout(timer)},[notice])

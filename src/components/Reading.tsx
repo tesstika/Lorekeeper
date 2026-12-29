@@ -1,29 +1,13 @@
-import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {ChevronDown,ChevronLeft,ChevronRight,Copy,Edit3,RefreshCw,Trash2,ImagePlus,SendHorizontal,Square,Brain,Eye,PanelRight,PanelLeft,FileText,X,Sparkles,Download} from 'lucide-react'
-import {Marked} from 'marked'
-import DOMPurify from 'dompurify'
-import hljs from 'highlight.js/lib/core'
-import javascript from 'highlight.js/lib/languages/javascript'
-import python from 'highlight.js/lib/languages/python'
-import json from 'highlight.js/lib/languages/json'
-import 'highlight.js/styles/atom-one-dark.css'
+import {Prose} from './Prose'
 import {useStudio} from '../studio'
-import {api,stream} from '../api'
+import {api} from '../api'
+import {hasMoondream,useMoondream} from './Moondream'
 import {identity,version,type Version,type Turn} from '../domain/state'
 import {Icon,Modal,Confirm,Portrait} from './Controls'
 import {abbreviated,Preview,ModeSelect} from './Inspector'
 import {entrance,trace,fold} from '../motion/choreography'
-hljs.registerLanguage('javascript',javascript)
-hljs.registerLanguage('python',python)
-hljs.registerLanguage('json',json)
-const markdown=new Marked({breaks:true,renderer:{
- image:({text})=>text,
- html:()=>'',code:({text,lang})=>'<pre><code>'+ (lang&&hljs.getLanguage(lang)?hljs.highlight(text,{language:lang}).value:hljs.highlightAuto(text).value)+'</code></pre>'
-}})
-const Prose=memo(function Prose({text}:{text:string}){
- const html=markdown.parse(text.replace(/^([“"«][^\n]+)$/gm,'> $1'),{async:false})
- return <div className="prose" dangerouslySetInnerHTML={{__html:DOMPurify.sanitize(html,{USE_PROFILES:{html:true},FORBID_TAGS:['img','style','video','audio','iframe','form','input'],FORBID_ATTR:['style']})}}/>
-})
 function Veil({value,live}:{value:Version;live:boolean}){
  const {t}=useStudio()
  const [open,toggle]=useState(live),[elapsed,tick]=useState(0)
@@ -47,29 +31,16 @@ function Edit({turn}:{turn:Turn}){
  {isUser&&<button type="button" className="primary" disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,true)}}><RefreshCw/>{t('saveAndRegen')}</button>}
  </>}><textarea autoFocus value={text} rows={8} onChange={e=>set(e.target.value)}/></Modal>
 }
-function MoondreamConsent({text,images,onContinue}:{text:string;images:string[];onContinue:(withImages:boolean)=>void}){
- const {t,show,setSnapshot,error}=useStudio()
- const [pulling,setPulling]=useState(false),[percent,setPercent]=useState(0),[status,setStatus]=useState('')
- const acRef=useRef<AbortController|null>(null)
- async function downloadNow(){
- const ac=new AbortController();acRef.current=ac
- setPulling(true);setPercent(0);setStatus(t('loading'))
- try{
- await stream('pull',{tag:'moondream'},(event,data)=>{
- if(event==='progress'){setPercent(data.percent??0);setStatus(data.status||t('loading'))}
- if(event==='catalog')setSnapshot(x=>({...x,catalog:data.catalog,version:data.version||x.version}))
- },ac.signal)
- show(null);onContinue(true)
- }catch(e){error(e);setPulling(false)}
- finally{acRef.current=null}
- }
- return <Modal title={t('moondreamMissingTitle')} footer={pulling?<button type="button" onClick={()=>{acRef.current?.abort();setPulling(false)}}>{t('cancel')}</button>:<>
+function MoondreamConsent({text,onContinue}:{text:string;onContinue:(withImages:boolean)=>void}){
+ const {t,show}=useStudio()
+ const {download,meter,cancel}=useMoondream()
+ return <Modal title={t('moondreamMissingTitle')} footer={meter?<button type="button" onClick={cancel}>{t('cancel')}</button>:<>
  <button type="button" onClick={()=>show(null)}>{t('cancel')}</button>
  {text.trim()&&<button type="button" onClick={()=>{show(null);onContinue(false)}}>{t('sendWithoutCaption')}</button>}
- <button type="button" className="primary" onClick={()=>void downloadNow()}><Download/>{t('downloadMoondreamNow')}</button>
+ <button type="button" className="primary" onClick={()=>void download(()=>{show(null);onContinue(true)})}><Download/>{t('downloadMoondreamNow')}</button>
  </>}>
  <p>{t('moondreamMissingBody')}</p>
- {pulling&&<div className="pullProgress"><div className="progressTrack"><div className="progressFill" style={{width:percent+'%'}}/></div><small>{status} · {percent}%</small></div>}
+ {meter}
  </Modal>
 }
 function Images({images,remove}:{images?:string[];remove?:(i:number)=>void}){
@@ -114,10 +85,10 @@ function Composer(){
  }
  function submit(){
  if((!text.trim()&&!images.length)||pending||loading||!c.model)return
- const installed=snapshot.catalog.Ollama.some(m=>m.id.split(':')[0]==='moondream')
+ const installed=hasMoondream(snapshot.catalog)
  if(images.length&&!model.supportsVision&&s.caption&&!installed){
  const snapText=text,snapImages=[...images]
- show(<MoondreamConsent text={snapText} images={snapImages} onContinue={withImages=>dispatch(snapText,withImages?snapImages:[])}/>)
+ show(<MoondreamConsent text={snapText} onContinue={withImages=>dispatch(snapText,withImages?snapImages:[])}/>)
  return
  }
  dispatch(text,images)

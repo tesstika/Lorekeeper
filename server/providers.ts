@@ -7,20 +7,22 @@ const base={OpenRouter:'https://openrouter.ai/api/v1',UnoRouter:'https://api.uno
 function request(p:Provider,path:string,key:string,signal:AbortSignal,body?:object){
  return fetch(base[p]+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...key?{Authorization:'Bearer '+key}:{}},signal,body:body?JSON.stringify(body):undefined,redirect:'error'})
 }
-async function probe(p:Provider,path:string,key='',body?:object){
- const r=await request(p,path,key,AbortSignal.timeout(15000),body)
+async function probe(p:Provider,path:string,key='',body?:object,signal?:AbortSignal){
+ const timeout=AbortSignal.timeout(15000)
+ const r=await request(p,path,key,signal?AbortSignal.any([timeout,signal]):timeout,body)
  if(!r.ok)throw Error('http '+r.status)
  return await r.json() as any
 }
-export async function refresh(p:Provider,db:Storage){
+export async function refresh(p:Provider,db:Storage,signal?:AbortSignal){
  const catalog=db.catalog()
  let version=''
  if(p==='Ollama'){
- const [tags,status]=await Promise.all([probe(p,'/tags'),probe(p,'/version')])
+ const [tags,status]=await Promise.all([probe(p,'/tags','',undefined,signal),probe(p,'/version','',undefined,signal)])
  version=status.version
  const models:Model[]=[]
  for(const {name} of tags.models){
- const show=await probe(p,'/show','',{model:name}).catch(()=>({}))
+ const show=await probe(p,'/show','',{model:name},signal).catch(()=>({}))
+ signal?.throwIfAborted()
  models.push(ollamaModel(name,show))
  }
  db.put(p,models)
@@ -40,12 +42,20 @@ export async function refresh(p:Provider,db:Storage){
  return {catalog:db.catalog(),version}
 }
 export async function pull(tag:string,signal:AbortSignal,emit:Emit,db:Storage){
- const res=await request('Ollama','/pull','',signal,{model:tag,stream:true})
+ const res=await request('Ollama','/pull','',signal,{model:tag,stream:true}).catch(()=>{
+ signal.throwIfAborted()
+ throw Error('ollamaOffline')
+ })
+ let success=false,percent=0
  for await(const f of frames(res)){
  if(f.error)throw Error('providerError')
- emit('progress',{status:f.status,percent:f.total?Math.round(f.completed*100/f.total):0})
+ success=f.status==='success'
+ if(success)percent=100
+ else if(f.total>0&&Number.isFinite(f.completed))percent=Math.min(100,Math.max(0,Math.round(f.completed*100/f.total)))
+ emit('progress',{status:f.status,percent})
  }
- emit('catalog',await refresh('Ollama',db))
+ if(!success)throw Error('providerError')
+ emit('catalog',await refresh('Ollama',db,signal))
 }
 export function lookup(c:Chat,catalog:Catalog,s:State){
  const rows=catalog[c.provider]

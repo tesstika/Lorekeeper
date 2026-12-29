@@ -150,3 +150,33 @@ it('patches message text, truncates trailing turns for Save & regenerate, and pe
  expect(reloaded.personas[0].notes).toBe('New secret note.')
  expect(reloaded.chats[0].messages).toHaveLength(2)
 })
+
+it('streams pull progress, refreshes the installed model and finishes only after success',async()=>{
+ const {send,url:local}=await boot()
+ const original=globalThis.fetch
+ vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{
+ if(url.startsWith(local))return original(url,init)
+ if(url.endsWith('/pull')){
+ expect(JSON.parse(init.body as string)).toEqual({model:'moondream',stream:true})
+ return new Response('{"status":"downloading","total":10,"completed":4}\n{"status":"verifying"}\n{"status":"success"}\n')
+ }
+ if(url.endsWith('/tags'))return Response.json({models:[{name:'moondream:latest'}]})
+ return Response.json({version:'1'})
+ })
+ const body=await (await send('pull',{tag:'moondream'})).text()
+ expect(body.match(/"percent":\d+/g)).toEqual(['"percent":40','"percent":40','"percent":100'])
+ expect(body).toContain('"id":"moondream:latest"')
+ expect(body).toContain('event: done')
+})
+it.each(['offline','error','truncated'])('rejects %s Ollama pulls without reporting installation',async(mode)=>{
+ const {send,url}=await boot()
+ const original=globalThis.fetch
+ vi.stubGlobal('fetch',async(input:string,init:RequestInit)=>{
+ if(input.startsWith(url))return original(input,init)
+ if(mode==='offline')throw new TypeError('connection refused')
+ return new Response(mode==='error'?'{"error":"missing"}':'{"status":"downloading"}')
+ })
+ const body=await (await send('pull',{tag:'moondream'})).text()
+ expect(body).toContain(mode==='offline'?'ollamaOffline':'providerError')
+ expect(body).not.toMatch(/event: (catalog|done)/)
+})
