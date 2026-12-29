@@ -1,0 +1,1 @@
+(()=>{try{const t=localStorage.getItem('lorekeeper:theme');const bg={obsidian:'#151219',grimoire:'#14110f',moss:'#0f1513',velvet:'#161013',abyssal:'#0d141a'};if(t&&Object.hasOwn(bg,t)){document.documentElement.dataset.theme=t;document.documentElement.style.background=bg[t];const m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content',bg[t])}}catch{}})()
