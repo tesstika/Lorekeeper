@@ -125,6 +125,24 @@ it('unloads local helper after a non-thinking first pass',async()=>{
  expect(calls[1].messages[0].content).toContain('draft')
  expect(calls[1].think).toBeUndefined()
 })
+it('edits only the active assistant variant and requires owner credentials for thoughts',async()=>{
+ const {db,url,send}=await boot()
+ const {state,revision}=db.snapshot()
+ const turn=state.chats[0].messages[2]
+ turn.variants=[{text:'First',thought:'Keep'},{text:'Second',thought:'Revise'}]
+ turn.index=1
+ db.save(state,revision)
+ const path='chats/atlas/messages/'+turn.id
+ const unauthenticated=await fetch(url+path,{method:'PATCH',headers:{'X-Lorekeeper':'1','Content-Type':'application/json'},body:JSON.stringify({thought:'Denied'})})
+ expect(unauthenticated.status).toBe(403)
+ expect((await send('chats/atlas/messages/b',{thought:'Denied'},'PATCH')).status).toBe(400)
+ expect((await send(path,{thought:'New plan'},'PATCH')).ok).toBe(true)
+ expect(db.snapshot().state.chats[0].messages[2].variants).toEqual([{text:'First',thought:'Keep'},{text:'Second',thought:'New plan'}])
+ expect((await send(path,{text:'Edited',thought:'Combined'},'PATCH')).ok).toBe(true)
+ const stored=db.snapshot().state.chats[0].messages[2]
+ expect(stored.variants?.[1]).toEqual({text:'Edited',thought:'Combined'})
+ expect(stored.thought).toEqual(turn.thought)
+})
 it('patches message text, truncates trailing turns for Save & regenerate, and persists dark themes',async()=>{
  const {db,url,send}=await boot()
  const init=await (await send('state',undefined,'GET')).json() as {state:State,revision:number}

@@ -63,7 +63,7 @@ export function appFor(db:Storage,secret=randomBytes(32).toString('hex')){
  res.json({revision:req.body.revision+1})
  })
  app.patch('/api/chats/:id/messages/:msgId',(req,res)=>{
- const {text,truncateAfter,revision:expected}=z.object({text:z.string(),truncateAfter:z.boolean().optional(),revision:z.number().int().optional()}).parse(req.body)
+ const {text,thought,truncateAfter,revision:expected}=z.object({text:z.string().optional(),thought:z.string().optional(),truncateAfter:z.boolean().optional(),revision:z.number().int().optional()}).parse(req.body)
  const slot='chat/'+req.params.id
  if(active.has(slot))return res.status(409).json({error:'busy'})
  const {state,revision}=db.snapshot()
@@ -72,7 +72,13 @@ export function appFor(db:Storage,secret=randomBytes(32).toString('hex')){
  if(!chat)return res.status(404).json({error:'invalid'})
  const idx=chat.messages.findIndex(m=>m.id===req.params.msgId)
  if(idx<0)return res.status(404).json({error:'invalid'})
- version(chat.messages[idx]).text=text
+ const turn=chat.messages[idx],activeVersion=version(turn)
+ if(text===undefined&&thought===undefined)return res.status(400).json({error:'invalid'})
+ if(thought!==undefined){
+ if(turn.role!=='assistant'||activeVersion.thought===undefined)return res.status(400).json({error:'invalid'})
+ activeVersion.thought=thought
+ }
+ if(text!==undefined)activeVersion.text=text
  if(truncateAfter)chat.messages=chat.messages.slice(0,idx+1)
  if(!db.save(state,revision))return res.status(409).json({error:'conflict'})
  res.json({revision:revision+1,messages:chat.messages})

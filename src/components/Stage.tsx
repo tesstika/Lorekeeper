@@ -1,3 +1,5 @@
+import { MessageEditor, MessageSpeaker } from './MessageEditor'
+import { RoomPromptPreview } from './RoomPromptPreview'
 import { DiceButton, DiceStage, RollCards } from './Dice'
 import { Rooms, RoomEditor, MoveSeat, type RoomTools } from './Rooms'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -7,6 +9,7 @@ import {
   Copy,
   Edit3,
   KeyRound,
+  FileText,
   Lock,
   LogOut,
   PanelRightClose,
@@ -18,7 +21,7 @@ import {
   Users
 } from 'lucide-react'
 import { copyLink, CopyLink, manageLobby, useDecision, usePictures, Pictures, type Ask } from './SceneTools'
-import { api } from '../api'
+import { api, request } from '../api'
 import { labels, type T, type Key } from '../i18n'
 import { SeatPersona } from './SeatPersona'
 import type { Person } from '../domain/state'
@@ -38,6 +41,8 @@ function Line({
   t,
   code,
   live,
+  owner,
+  report,
   edit,
   act
 }: {
@@ -46,10 +51,12 @@ function Line({
   t: T
   code: string
   live: boolean
+  owner: boolean
+  report: (e: unknown) => void
   edit: boolean
   act: Act
 }) {
-  const [draft, set] = useState<string>()
+  const [editing, setEditing] = useState(false)
   if (m.systemKind === 'scene_resumed')
     return (
       <div className="sceneResumed" title={new Date(m.createdAt).toLocaleString()}>
@@ -69,9 +76,9 @@ function Line({
               {t('ai')} · {m.model.split('/').pop()}
             </small>
           )}
-          {edit && !live && !m.rolls?.length && (
+          {edit && !live && (!m.rolls?.length || (m.senderKind === 'ai' && (m.text || m.thought))) && (
             <div className="actions">
-              <Icon title={t('editTurn')} onClick={() => set(m.text)}>
+              <Icon data-action="edit-message" title={t('editTurn')} onClick={() => setEditing(true)}>
                 <Edit3 />
               </Icon>
               <Icon
@@ -105,22 +112,35 @@ function Line({
           </details>
         )}
         {!live && <RollCards t={t} rolls={m.rolls} />}
-        {draft === undefined ? (
-          <Prose text={m.text || (live ? '…' : '')} />
-        ) : (
-          <>
-            <textarea rows={4} maxLength={16000} value={draft} onChange={(e) => set(e.target.value)} />
-            <button onClick={() => set(undefined)}>{t('cancel')}</button>
-            <button
-              className="primary"
-              disabled={!draft.trim()}
-              onClick={async () => {
-                if (await act({ type: 'edit', id: m.id, text: draft })) set(undefined)
-              }}
-            >
-              {t('save')}
-            </button>
-          </>
+        <Prose text={m.text || (live ? '…' : '')} />
+        {editing && edit && (
+          <MessageEditor
+            t={t}
+            initial={m.text}
+            maxLength={16000}
+            thought={owner && m.senderKind === 'ai' ? m.thought || undefined : undefined}
+            speaker={
+              <MessageSpeaker
+                portrait={<Face src={m.senderAvatar} code={code} />}
+                role={t(m.senderKind === 'ai' ? 'speaker' : 'participant')}
+                name={m.senderName}
+              />
+            }
+            close={() => setEditing(false)}
+            save={async (text, _, thought) => {
+              try {
+                await request(
+                  'lobbies/' + code + '/messages/' + m.id,
+                  { text: thought !== undefined && text === m.text ? undefined : text, thought },
+                  undefined,
+                  'PATCH'
+                )
+                setEditing(false)
+              } catch (e) {
+                report(e)
+              }
+            }}
+          />
         )}
       </div>
     </article>
@@ -135,6 +155,7 @@ function Cast({
   report,
   edit,
   room: r,
+  preview,
   t,
   act,
   host,
@@ -148,6 +169,7 @@ function Cast({
   report: (e: unknown) => void
   edit?: EditLobby
   room: Room
+  preview?: () => void
   t: T
   act: Act
   host: boolean
@@ -298,6 +320,12 @@ function Cast({
           ) : (
             <p>{t(r.turnMode)}</p>
           )}
+          {preview && (
+            <button className="link roomPromptButton" data-action="preview" onClick={preview}>
+              <FileText />
+              {t('roomPrompt')}
+            </button>
+          )}
           {queue && (
             <>
               <button
@@ -414,6 +442,7 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
     last = useRef(0)
   const path = 'lobbies/' + code + '/'
   const { ask, dialog } = useDecision(t)
+  const [previewing, preview] = useState(false)
   const [editorId, editRoom] = useState<string | null>()
   const seen = useRef(new Map<string, number>())
   const [copyUrl, setCopy] = useState('')
@@ -573,12 +602,24 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
       void api(path + 'rooms/' + id + '/move', { memberId }).catch(report)
     }
   }
+  const actors = room.members.filter((p) => p.kind === 'ai' && p.roomId === room.roomId)
+  const openPreview = host && actors.length ? () => preview(true) : undefined
   const editor = editorId === null ? null : room.rooms.find((r) => r.id === editorId)
   const current = room.rooms.find((r) => r.id === room.roomId)!
   const typing = room.members.filter((p) => p.id !== mine && room.typing.includes(p.id)).map((p) => p.name)
   return (
     <div className={'roomWrap ' + (right ? 'right' : '')}>
       {dialog}
+      {previewing && openPreview && (
+        <RoomPromptPreview
+          key={room.roomId}
+          room={room}
+          actors={actors}
+          path={path}
+          t={t}
+          close={() => preview(false)}
+        />
+      )}
       {editor !== undefined && (
         <RoomEditor
           t={t}
@@ -625,6 +666,11 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
                 <span>{t('leaveLobby')}</span>
               </button>
             )}
+            {openPreview && (
+              <Icon data-action="preview" title={t('roomPrompt')} onClick={openPreview}>
+                <FileText />
+              </Icon>
+            )}
             <button className="inviteChip" onClick={copy} title={t('inviteCopy')}>
               <Copy />
               {code}
@@ -668,6 +714,8 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
                   m={m}
                   act={act}
                   live={room.live === m}
+                  report={report}
+                  owner={host}
                   edit={open && (host || m.memberId === mine)}
                 />
               ))}
@@ -748,6 +796,7 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
           t={t}
           room={room}
           host={host}
+          preview={openPreview}
           close={() => toggle(false)}
           back={back}
           act={act}

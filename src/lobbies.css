@@ -78,7 +78,7 @@
 .soloSetup{text-align:left;margin:12px 0}
 .soloSetup label:first-child{margin:0}
 .soloSetup .cover{overflow:hidden;border:1px solid var(--accent-border)}
-.savedSolo,.soloActions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.savedSolo{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .guestSolo{position:relative;height:100dvh}
 .guestSolo .tools .primary{margin-left:auto}
 .guestSolo .byline small{overflow-wrap:anywhere}
@@ -277,4 +277,32 @@
  .roomStrip{gap:4px;padding:6px 10px}
  .roomStrip button{font-size:11px;padding:7px 6px;gap:5px}
  .sceneResumed{font-size:14px;gap:6px}
+}
+
+.roomPromptButton{margin-top:8px;gap:8px}
+.modal.roomPrompt{width:min(970px,100%)}
+.promptTarget,.promptTarget>span{display:flex;align-items:center;gap:9px}
+.promptTarget{flex-wrap:wrap;margin-bottom:16px}
+.promptTarget>span{color:var(--secondary);font:550 19px var(--serif);overflow-wrap:anywhere}
+.promptTarget small{margin-left:auto;overflow-wrap:anywhere}
+.promptTarget .choice,.promptTarget>b{max-width:100%;padding:7px 12px;border:1px solid var(--accent-border);background:var(--accent-tint);color:var(--accent);overflow-wrap:anywhere}
+.promptBudget{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.3fr);border:1px solid var(--line);background:var(--line);gap:1px;margin-block:0 20px}
+.promptBudget>div{background:var(--raised);font-size:12px;color:var(--dim);padding:11px 15px}
+.promptBudget output{display:block;color:var(--secondary);font-size:15px;margin-top:3px}
+.promptBudget>div:last-child output{color:var(--accent)}
+.promptColumns{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:18px}
+.promptText{height:min(49dvh,540px);overflow:auto;background:var(--input);border:1px solid var(--line);padding:15px}
+.promptText pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 var(--mono);color:var(--paper)}
+.promptTurn+.promptTurn{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.promptTurn small{display:block;color:var(--secondary);margin-bottom:5px;text-transform:uppercase;letter-spacing:.08em}
+.promptTurn .avatar{margin-top:8px}
+.promptMeta{display:block;margin-top:14px}
+@media(max-width:740px){
+ .promptColumns{grid-template-columns:minmax(0,1fr)}
+ .promptBudget{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .promptBudget>div{padding:9px}
+ .promptBudget output{font-size:12px;overflow-wrap:anywhere}
+ .promptText{height:auto;max-height:40dvh}
+ .promptTarget small{order:3;flex-basis:100%}
+ .promptTarget .choice,.promptTarget>b{margin-left:auto}
 }

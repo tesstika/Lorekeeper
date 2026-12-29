@@ -21,6 +21,7 @@ import type { Mode, Provider } from '../domain/capabilities'
 import { modelOptions, shortKeys } from './Inspector'
 import { useDecision, usePictures, Pictures } from './SceneTools'
 import { Choice, Icon, Mark, Portrait, Range } from './Controls'
+import { MessageEditor, MessageSpeaker } from './MessageEditor'
 import { Prose } from './Prose'
 type Model = {
   provider: Provider
@@ -319,8 +320,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     [draft, write] = useState(''),
     [rolling, setRolling] = useState(false),
     [live, setLive] = useState<Message>()
-  const [edit, select] = useState(-1),
-    [revision, revise] = useState('')
+  const [edit, select] = useState(-1)
   const controller = useRef<AbortController | null>(null),
     scroll = useRef<HTMLDivElement>(null)
   const { ask, dialog } = useDecision(t)
@@ -529,13 +529,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
                         )}
                         {!live && (
                           <div className="actions">
-                            <Icon
-                              title={t('editTurn')}
-                              onClick={() => {
-                                select(i)
-                                revise(m.text)
-                              }}
-                            >
+                            <Icon data-action="edit-message" title={t('editTurn')} onClick={() => select(i)}>
                               <Edit3 />
                             </Icon>
                           </div>
@@ -550,38 +544,28 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
                         </details>
                       )}
                       {m !== live && <RollCards rolls={m.rolls} t={t} />}
-                      {edit !== i ? (
-                        <Prose text={m.text || (m.rolls?.length ? '' : '…')} />
-                      ) : (
-                        <>
-                          <textarea
-                            value={revision}
-                            maxLength={16000}
-                            onChange={(e) => revise(e.target.value)}
-                            rows={4}
-                          />
-                          <div className="soloActions">
-                            <button onClick={() => select(-1)}>{t('cancel')}</button>
-                            <button
-                              disabled={!revision.trim()}
-                              onClick={() => {
-                                save(scene.messages.map((x, j) => (i === j ? { ...m, text: revision } : x)))
-                                select(-1)
-                              }}
-                            >
-                              {t('save')}
-                            </button>
-                            {!ai && (
-                              <button
-                                className="primary"
-                                disabled={!revision.trim()}
-                                onClick={() => generate([...scene.messages.slice(0, i), { ...m, text: revision }])}
-                              >
-                                {t('saveAndRegen')}
-                              </button>
-                            )}
-                          </div>
-                        </>
+                      <Prose text={m.text || (m.rolls?.length ? '' : '…')} />
+                      {edit === i && (
+                        <MessageEditor
+                          t={t}
+                          speaker={
+                            <MessageSpeaker
+                              portrait={<Portrait person={ai ? card : scene.persona} />}
+                              role={t(ai ? 'speaker' : 'you')}
+                              name={ai ? card.name : scene.name}
+                            />
+                          }
+                          initial={m.text}
+                          maxLength={16000}
+                          regenerate={!ai && ready && !rolling}
+                          close={() => select(-1)}
+                          save={(text, again) => {
+                            const revised = { ...m, text }
+                            if (again) void generate([...scene.messages.slice(0, i), revised])
+                            else save(scene.messages.map((x, j) => (i === j ? revised : x)))
+                            select(-1)
+                          }}
+                        />
                       )}
                     </div>
                   </article>

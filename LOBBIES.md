@@ -25,6 +25,10 @@ At the join gate, only your name is required. Expand **Character details** for p
 
 Room data and completed messages are saved in the studio SQLite database. Presence, typing, queued turns and unfinished responses are temporary. Guests can see shared prose and the thinking veil. Keep private details out of shared prompts.
 
+Use the pencil on a message to edit its prose. Guests can edit their own lobby messages. In guest solo chats, **Save & regenerate** replaces later turns with a new response. Only the Studio owner can edit an AI reply’s existing **Thinking veil** in Studio or a lobby. Saved lobby edits are visible to everyone in that room.
+
+The owner can open **Prompt preview** from the lobby header or **Turn director** when an AI is present. Select a character to inspect its system prompt, the room dialogue that fits its context window and the estimated token budget. Preview uses the same context plan as generation. It shows attached images and omits any captions or two-pass notes that would be generated during a live request.
+
 ## Rooms and dice
 
 Each lobby starts in **Main hall**. Choose **Add room** to create up to 12 rooms per lobby. Select a room in the strip below the title or in **Rooms** to move there. The badge counts messages that arrived while you were elsewhere during this visit. Anyone in the lobby can enter a room and read its history. The host can rename rooms, move participants using the menu under their names and delete a non-default room. Deletion erases that room’s history and returns its occupants to the main room.

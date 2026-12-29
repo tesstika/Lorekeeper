@@ -415,6 +415,10 @@ article+article{border-top:1px solid var(--line)}
 .editTurn{width:min(690px,100%)}
 .editHead{justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px}
 .editHead small{color:var(--secondary)}
+.editThought span{display:flex;align-items:center;gap:7px;color:var(--accent)}
+.editTurn .editThought textarea{background:var(--veil);color:var(--paper);font:15px/1.6 var(--serif);border-color:var(--accent-border)}
+.editTurn .replyCaption{margin:16px 0 6px;color:var(--secondary)}
+.editTurn .editThought textarea,.editTurn #edited-reply{width:100%;margin-top:7px}
 .speaker,.chroniclePreview{gap:13px;overflow-wrap:anywhere;min-width:0}
 .speaker .sideCaption,.chroniclePreview .sideCaption{color:var(--accent)}
 .speaker h2,.chroniclePreview h2{font-size:20px}

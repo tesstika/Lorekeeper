@@ -5,7 +5,7 @@ import {Prose} from './Prose'
 import {useStudio} from '../studio'
 import {api} from '../api'
 import {hasMoondream,useMoondream} from './Moondream'
-import {estimate} from '../domain/context'
+import {MessageEditor,MessageSpeaker} from './MessageEditor'
 import {createId,identity,version,type Version,type Turn} from '../domain/state'
 import {Icon,Modal,Confirm,Portrait} from './Controls'
 import {abbreviated,Preview,ModeSelect} from './Inspector'
@@ -27,23 +27,15 @@ function Speaker({turn}:{turn:Turn}){
  const {t,s,c,char}=useStudio()
  const user=turn.role==='user'
  const person=user?identity(s,c):char
- return <div className="speaker"><Portrait person={person}/><div>
- <span className="sideCaption">{t(user?'you':'speaker')}</span>
- <h2>{person?.name||t('you')}</h2></div></div>
+ return <MessageSpeaker portrait={<Portrait person={person}/>} role={t(user?'you':'speaker')} name={person?.name||t('you')}/>
 }
 function Edit({turn}:{turn:Turn}){
- const {t,show,editMessage,pending}=useStudio()
- const [text,set]=useState(version(turn).text)
- const isUser=turn.role==='user'
- return <Modal className="editTurn" title={t('editTurn')} footer={<>
- <button type="button" className="ghost" onClick={()=>show(null)}>{t('cancel')}</button>
- <button type="button" className={isUser?'':'primary'} disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,false)}}>{t('save')}</button>
- {isUser&&<button type="button" className="primary" disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,true)}}><RefreshCw/>{t('saveAndRegen')}</button>}
- </>}>
- <div className="editHead"><Speaker turn={turn}/><small>{Array.from(text).length} {t('charCount')} · ≈ {estimate(text)} {t('tokens')}</small></div>
- <textarea aria-label={t('editTurn')} autoFocus value={text} rows={7} onChange={e=>set(e.target.value)}/>
- {isUser&&<p className="editHint">{t('regenWarning')}</p>}
- </Modal>
+ const {t,show,editMessage}=useStudio()
+ const v=version(turn)
+ return <MessageEditor t={t} speaker={<Speaker turn={turn}/>} initial={v.text}
+ thought={turn.role==='assistant'?v.thought||undefined:undefined}
+ regenerate={turn.role==='user'} close={()=>show(null)}
+ save={(text,again,thought)=>{show(null);void editMessage(turn.id,text,again,thought)}}/>
 }
 function MoondreamConsent({text,onContinue}:{text:string;onContinue:(withImages:boolean)=>void}){
  const {t,show}=useStudio()

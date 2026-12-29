@@ -231,6 +231,13 @@ for(const name of ['chromium','camoufox']){
  assert.equal(await page.locator('.options').count(),0)
  }
  assert(probes>0)
+ await page.locator('.assistant [data-action=edit-message]').last().click()
+ await page.waitForSelector('.editThought textarea')
+ assert.equal(await page.locator('.editTurn textarea').count(),2)
+ const originalThought=await page.locator('.editThought textarea').inputValue()
+ await page.locator('.editThought textarea').fill(originalThought+' Keep the lantern burning.')
+ await click('.editTurn .primary')
+ await page.locator('.veil').filter({hasText:'Keep the lantern burning.'}).waitFor()
  for(const action of ['edit','delete']){
  await click('.user [data-action="'+action+'-message"]')
  await page.waitForSelector('.modal')

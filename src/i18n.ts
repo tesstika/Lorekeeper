@@ -1,4 +1,6 @@
 const pairs={
+ participant:['Participant','Участник'],replyText:['Reply','Ответ'],roomPrompt:['Prompt preview','Что видит модель'],
+ systemCast:['System & cast','Система и участники'],roomHistory:['Room history','История комнаты'],
  rooms:['Rooms','Комнаты'],mainHall:['Main hall','Общий зал'],addRoom:['Add room','Новая комната'],editRoom:['Edit room','Редактировать комнату'],
  roomName:['Room name','Название комнаты'],atmosphere:['Atmosphere / description','Атмосфера / описание'],
  createRoom:['Create room','Создать комнату'],occupants:['Occupants','Участники'],dormant:['Dormant','В покое'],

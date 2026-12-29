@@ -141,10 +141,10 @@ export function useController(initial:Snapshot,lobby?:string){
  if(!regenerate)update(d=>d.chats.find(q=>q.id===c.id)!.messages.push({id:createId(),role:'user',text,images}))
  await runGeneration(regenerate)
  }
- async function editMessage(msgId:string,text:string,regenerateAfter=false){
+ async function editMessage(msgId:string,text:string,regenerateAfter=false,thought?:string){
  if(controller.current||!c)return
  try{
- const messages=await patchMessage(c.id,msgId,{text,truncateAfter:regenerateAfter})
+ const messages=await patchMessage(c.id,msgId,{text,thought,truncateAfter:regenerateAfter})
  const draft=structuredClone(latest.current)
  const q=draft.chats.find(x=>x.id===c.id)
  if(q)q.messages=messages

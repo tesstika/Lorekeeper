@@ -7,7 +7,7 @@ import type { Character, Chat } from '../src/domain/state.ts'
 import { chatImage, type Storage } from './storage.ts'
 import { rollSpec, roll } from './dice.ts'
 import { cookie } from './access.ts'
-import { generate } from './providers.ts'
+import { generate, lookup } from './providers.ts'
 
 import { avatar, newProfile as profile, profile as fields } from './profile.ts'
 
@@ -473,6 +473,50 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     )
       hubs.delete(id)
   }
+  function speakerContext(room: Room, ai: Seat) {
+    const card = JSON.parse(
+      String(sql.prepare('SELECT card FROM lobby_members WHERE id=?').get(ai.id)!.card)
+    ) as Character
+    const chat: Chat = {
+      id: room.id,
+      title: room.title,
+      character: card.id,
+      provider: ai.provider!,
+      model: ai.model!,
+      mode: ai.thinkingMode === 'twoPass' ? 'auto' : ai.thinkingMode,
+      stepped: ai.thinkingMode === 'twoPass',
+      budget: ai.budget,
+      temperature: room.temperature,
+      messages: []
+    }
+    return { chat, card }
+  }
+
+  app.get('/api/lobbies/:code/prompt-preview', (req, res) => {
+    if (!owner(req)) return fail(res, 'invalid', 403)
+    const lobbyRow = lobby(req.params.code.toUpperCase())
+    if (!lobbyRow) return fail(res, 'missingLobby', 404)
+    const { id, hostMemberId } = lobbyRow
+    const { roomId, aiId } = z.object({ roomId: z.string(), aiId: z.string() }).parse(req.query)
+    const cast = members(id)
+    if (!cast.some((p) => p.id === hostMemberId && p.roomId === roomId)) return fail(res, 'invalid', 403)
+    const ai = cast.find((p) => p.kind === 'ai' && p.roomId === roomId && p.id === aiId)
+    if (!ai) return fail(res, 'invalid', 404)
+    const room = snapshot(id, hubs.get(id) ?? hub(), roomId)
+    const { chat, card } = speakerContext(room, ai)
+    const { state } = db.snapshot()
+    const model = lookup(chat, db.catalog(), state)
+    const { messages, system, history, reserve, available, window, dropped, overflow } = groupPrompt(
+      state,
+      chat,
+      model,
+      room,
+      ai,
+      card
+    )
+    res.json({ messages, system, history, reserve, available, window, dropped, overflow })
+  })
+
   async function run(id: string, h: Hub, roomId: string) {
     const d = scene(h, roomId)
     if (d.controller) return
@@ -485,21 +529,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       const live = (d.live = newMessage(ai))
       broadcast(h, 'start', { live, queue: d.queue }, roomId)
       try {
-        const card = JSON.parse(
-          String(sql.prepare('SELECT card FROM lobby_members WHERE id=?').get(ai.id)!.card)
-        ) as Character
-        const chat: Chat = {
-          id,
-          title: room.title,
-          character: card.id,
-          provider: ai.provider!,
-          model: ai.model!,
-          mode: ai.thinkingMode === 'twoPass' ? 'auto' : ai.thinkingMode,
-          stepped: ai.thinkingMode === 'twoPass',
-          budget: ai.budget,
-          temperature: room.temperature,
-          messages: []
-        }
+        const { chat, card } = speakerContext(room, ai)
         await generate(
           db,
           db.snapshot().state,
@@ -805,6 +835,33 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     sync(room.id, hubs.get(room.id) ?? hub(), 'change')
     res.json(true)
   })
+  app.patch('/api/lobbies/:code/messages/:msgId', (req, res) => {
+    const isOwner = owner(req)
+    if (!isOwner && req.body?.thought !== undefined) return fail(res, 'invalid', 403)
+    const room = lobby(req.params.code.toUpperCase())
+    if (!room) return fail(res, 'missingLobby', 404)
+    const me = currentMemberId(req, room)
+    const roomId = members(room.id).find((p) => p.id === me)?.roomId
+    if (!me || !roomId) return fail(res, 'invalid', 403)
+    if (room.status !== 'active') return fail(res, 'closedLobby', 409)
+    const { text, thought } = z
+      .object({ text: message.optional(), thought: z.string().max(65536).optional() })
+      .parse(req.body)
+    if (text === undefined && thought === undefined) return fail(res)
+    const row = sql
+      .prepare(
+        'SELECT memberId,senderKind,thought,systemKind,rolls FROM lobby_messages WHERE lobbyId=? AND id=? AND roomId=?'
+      )
+      .get(room.id, req.params.msgId, roomId)
+    if (!row || row.systemKind || (!isOwner && row.memberId !== me) || (row.senderKind !== 'ai' && row.rolls !== '[]'))
+      return fail(res, 'invalid', 403)
+    if (thought !== undefined && (row.senderKind !== 'ai' || !row.thought)) return fail(res)
+    sql
+      .prepare('UPDATE lobby_messages SET text=coalesce(?,text),thought=coalesce(?,thought),editedAt=? WHERE id=?')
+      .run(text ?? null, thought ?? null, Date.now(), req.params.msgId)
+    sync(room.id, hubs.get(room.id) ?? hub(), 'change', roomId)
+    res.json(true)
+  })
   app.all(['/api/lobbies/:code/:op', '/api/lobbies/:code/:op/:file'], async (req, res) => {
     // Joined polling clients must survive invite rotation. Only authenticated snapshots accept a stable room ID.
     const { code, op } = req.params as Record<string, string>
@@ -959,6 +1016,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       return res.status(201).json(result)
     }
     if (get || op !== 'action') return fail(res)
+    if (req.body?.type === 'edit' && req.body.thought !== undefined) return fail(res, 'invalid', 403)
     const a = action.parse(req.body),
       ais = cast.filter((p) => p.kind === 'ai' && p.roomId === roomId)
     if (a.type === 'typing') {

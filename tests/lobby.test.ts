@@ -760,6 +760,87 @@ it('streams joins, presence, typing, messages, edits, deletes and AI tokens to t
   expect(await guest('removed')).toBe(true)
   expect((await host('leave')).members).toHaveLength(3)
 })
+it('only lets the owner edit AI thoughts and broadcasts both fields to the room', async () => {
+  const { request, joinGuest, prefix, owner, events, act, db } = await boot()
+  const token = session(await joinGuest())
+  const host = await events()
+  const guest = await events(token)
+  const initial: Room = await host('snapshot')
+  const patch = (id: string, data: object, cookie = owner) =>
+    request(prefix + 'messages/' + id, cookie, data, {}, 'PATCH')
+  await act({ type: 'message', text: 'Question' }, token)
+  const question = (await host('message')).messages[0]
+  expect((await patch(question.id, { thought: 'Private' }, token)).status).toBe(403)
+  expect((await patch(question.id, { text: 'Revision' }, token)).ok).toBe(true)
+  expect((await guest('change')).messages[0].text).toBe('Revision')
+  await host('change')
+  vi.stubGlobal(
+    'fetch',
+    async () => new Response('data: {"choices":[{"delta":{"reasoning":"Notes","content":"Reply"}}]}\n\n')
+  )
+  await act({ type: 'speak', id: initial.members[1].id })
+  const reply = (await host('done')).messages.at(-1)
+  expect((await patch(reply.id, { thought: 'Denied', text: 'Forged' }, token)).status).toBe(403)
+  expect((await patch(reply.id, { thought: 'Denied' }, '')).status).toBe(403)
+  expect((await patch(reply.id, { text: 'Forged' }, token)).status).toBe(403)
+  expect((await act({ type: 'edit', id: question.id, text: 'Bad', thought: 'Denied' }, token)).status).toBe(403)
+  expect((await patch(reply.id, { thought: 'Better notes' })).ok).toBe(true)
+  for (const read of [guest, host])
+    expect((await read('change')).messages.at(-1)).toMatchObject({ text: 'Reply', thought: 'Better notes' })
+  expect((await patch(reply.id, { thought: 'Final notes', text: 'Final answer' })).ok).toBe(true)
+  const expected = { thought: 'Final notes', text: 'Final answer' }
+  for (const read of [guest, host]) expect((await read('change')).messages.at(-1)).toMatchObject(expected)
+  expect(db.db.prepare('SELECT text,thought FROM lobby_messages WHERE id=?').get(reply.id)).toMatchObject(expected)
+  const { id } = await (await request(prefix + 'rooms', owner, { name: 'Elsewhere' })).json()
+  await request(prefix + 'rooms/' + id + '/move', owner, {})
+  expect((await patch(reply.id, { thought: 'Wrong room' })).status).toBe(403)
+})
+
+it('previews the exact room dialogue sent to the chosen model with its context budget, for the owner only', async () => {
+  const { request, joinGuest, prefix, owner, events, act } = await boot()
+  const token = session(await joinGuest('Hidden visitor'))
+  const host = await events()
+  const room: Room = await host('snapshot')
+  const [, ai, other] = room.members
+  const { id } = await (
+    await request(prefix + 'rooms', owner, { name: 'Kitchen', description: 'Pale moonlight' })
+  ).json()
+  await act({ type: 'message', text: 'Private conversation' }, token)
+  const move = (memberId: string) => request(prefix + 'rooms/' + id + '/move', owner, { memberId })
+  await move('self')
+  await move(ai.id)
+  await act({ type: 'message', text: 'Find the key.' })
+  await request(prefix + 'roll', owner, { die: 'd20', label: 'Search' })
+  const preview = (cookie: string, aiId = ai.id, roomId = id) =>
+    request(prefix + 'prompt-preview?roomId=' + roomId + '&aiId=' + aiId, cookie)
+  expect((await preview(token)).status).toBe(403)
+  expect((await preview('')).status).toBe(403)
+  expect((await preview(owner, other.id)).status).toBe(404)
+  expect((await preview(owner, other.id, room.roomId)).status).toBe(403)
+  const result = await preview(owner)
+  expect(result.status).toBe(200)
+  const plan = await result.json()
+  expect(plan.messages[0].content).toContain('Current room: Kitchen\nPale moonlight')
+  expect(plan.messages[0].content).toContain('You are exclusively ' + ai.name)
+  expect(plan.messages[0].content).toContain('[[roll:d20')
+  expect(plan.messages[1].content).toBe('[Mira]: Find the key.')
+  expect(plan.messages[2].content).toContain('Search')
+  expect(JSON.stringify(plan)).not.toMatch(/Hidden visitor|Private conversation|secret-key|Kael Thorn/)
+  expect(plan.system).toBeGreaterThan(0)
+  expect(plan.history).toBeGreaterThan(0)
+  expect(plan.reserve).toBe(2048)
+  expect(plan.available + plan.system + plan.history + plan.reserve).toBe(plan.window)
+  expect(plan.dropped).toBe(0)
+  let sent: unknown
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    sent = JSON.parse(String(options.body)).messages
+    return new Response('data: {"choices":[{"delta":{"content":"Ready"}}]}\n\n')
+  })
+  await act({ type: 'speak', id: ai.id })
+  await host('done')
+  expect(sent).toEqual(plan.messages.map(({ role, content }: { role: string; content: string }) => ({ role, content })))
+})
+
 it('routes sequential turns, reconnects mid-stream and aborts the active request and queued turns', async () => {
   const { act, events, patch } = await boot()
   const read = await events(),
