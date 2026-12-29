@@ -17,7 +17,9 @@ Lorekeeper is a local-first AI roleplay studio with a dark editorial layout for 
 
 ## I · Obsidian Sanctum and five dark themes
 
-The library sits on the left, the story in the middle and the Inspector on the right. Open the **Thinking veil** for the reasoning a model shared, or **What the model sees** for the prompt and the turns that fit.
+The library sits on the left, the story in the middle and the Inspector on the right. Send a line as Mira and watch Seren’s reply stream onto the page, word by word. Open the **Thinking veil** for the reasoning a model shared, or **What the model sees** for the prompt and the turns that fit.
+
+![Mira asks about her lost island and Seren’s reply streams in, word by word](docs/media/live-chat-streaming.webp)
 
 - **Light and language.** Obsidian Sanctum, Gilded Grimoire, Midnight Moss, Crimson Velvet and Abyssal Ink recolor the Three.js sky and the Anime.js Nocturne landscape together. A pre-paint script restores the saved palette before React mounts. Switch between English and Russian mid-scene.
 - **Reasoning.** The Inspector offers controls the selected model supports, from **Auto** to effort levels and **Budget**. If a router rejects **Off** because reasoning is mandatory, Lorekeeper retries and flags hidden reasoning. **Two-pass** lets a local Ollama helper plan the reply.
