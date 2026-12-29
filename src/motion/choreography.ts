@@ -61,6 +61,12 @@ export function ritualEntrance(root:HTMLElement|null){
  if(cards.length)tl.add(cards,{opacity:[0,1],y:[10,0],scale:[.97,1],delay:stagger(55),duration:360,ease:'out(3)'},60)
  return untilStopped(()=>{iris.revert();stars.revert();gleam.revert();tl.revert()})
 }
+export function spotlight(el:HTMLElement|null){
+ if(!el||!motion())return
+ const edge=getComputedStyle(el).getPropertyValue('--edge').trim()
+ const a=animate(el,{boxShadow:['0 0 0 '+edge+'00','0 0 23px '+edge+'66','0 0 0 '+edge+'00'],duration:950})
+ return untilStopped(()=>a.revert())
+}
 export function bloom(el:HTMLElement|null):Promise<void>{
  if(!el||!motion())return Promise.resolve()
  return new Promise(resolve=>{

@@ -1,3 +1,4 @@
+import {groupPrompt,type Seat,type GroupMessage} from '../src/domain/groupPrompt'
 import {describe,it,expect} from 'vitest'
 import {ollamaModel,routerModel,overrideModel,modes,thinkingWire,resolveInstalledOllamaTag,efforts} from '../src/domain/capabilities'
 import {estimate,prompt,personaBlock,characterTokens,normalizeSystemPlacement,normalizeTrailingAssistants} from '../src/domain/context'
@@ -11,6 +12,29 @@ import {consume,ThinkSplit} from '../server/stream'
 import {labels,messageCount,modelCount,defaultPersonaLabel} from '../src/i18n'
 import {parseOllamaReference} from '../src/domain/ollamaRef'
 
+it('locks group identity, preserves speaker roles, and accounts for cast, lore and thinking tokens',()=>{
+ const s=seed(),card=s.characters[0],chat={...s.chats[0],mode:'budget' as const,budget:512}
+ const base={title:'Guide',pronouns:'she/her',appearance:'ink',avatar:''}
+ const members:Seat[]=[
+ {...base,id:'a',kind:'ai',role:'ai',name:card.name,note:'Hide the key'},
+ {...base,id:'b',kind:'human',role:'host',name:'Mira',description:'Navigator',speechStyle:'Plain speech',notes:'A brass coin'},
+ {...base,id:'c',kind:'ai',role:'ai',name:'Kael Thorn'}]
+ card.original={data:{character_book:{entries:[{keys:['chart'],content:'Lost city'}]}}}
+ const messages:GroupMessage[]=members.map(p=>({memberId:p.id,id:p.id,senderName:p.name,senderKind:p.kind,
+ senderAvatar:'',text:'chart',thought:'private',model:'',reasoningHidden:false,createdAt:0}))
+ const room={scenario:'Cross the bridge',members,messages}
+ const plan=groupPrompt(s,chat,starter,room,members[0],card)
+ const body=plan.messages[0].content
+ for(const part of ['Cross the bridge','Active scene cast','she/her','ink','Description: Navigator','Speech: Plain speech','Notes: A brass coin','Hide the key','Lost city',
+ 'You are exclusively Seren Vale','Never speak or act for other participants (Mira, Kael Thorn)',card.speechStyle!])expect(body).toContain(part)
+ expect(plan.messages.slice(1).map(m=>[m.role,m.content])).toEqual([
+ ['assistant','[Seren Vale]: chart'],['user','[Mira]: chart'],['user','[Kael Thorn]: chart']])
+ expect(plan.reserve).toBe(2560)
+ expect(plan.system+plan.history+plan.reserve+plan.available).toBe(plan.window)
+ const tight=groupPrompt(s,chat,{...starter,contextLength:plan.system+plan.reserve+plan.history-1},room,members[0],card)
+ expect(tight.dropped).toBe(1)
+ expect(groupPrompt(s,chat,{...starter,contextLength:100},room,members[0],card).overflow).toBe(true)
+})
 it.each([
  ['https://ollama.com/library/qwen3:8b/tags?test#hash','qwen3:8b'],
  ['ollama.com/library/llama3.2/blobs/123','llama3.2'],

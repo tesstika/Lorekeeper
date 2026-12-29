@@ -23,7 +23,8 @@ export function normalizeTrailingAssistants(messages:Message[]){
  while(i&&messages[i-1].role==='assistant')i--
  return i<messages.length-1?[...messages.slice(0,i),messages.at(-1)!]:messages
 }
-export function prompt(s:State,c:Chat,m:Model){
+export {buildPrompt as prompt}
+export function buildPrompt(s:State,c:Chat,m:Model){
  const char=s.characters.find(a=>a.id===c.character)!,persona=identity(s,c)
  const pText=personaBlock(persona)
  const charDesc=[char.description,char.backstory&&'Backstory: '+char.backstory].filter(Boolean).join('\n')
@@ -35,6 +36,9 @@ export function prompt(s:State,c:Chat,m:Model){
  const lore=Array.isArray(entries)?entries.filter(e=>e.enabled!==false&&(e.constant||e.keys?.some((k:string)=>recent.includes(k.toLowerCase())))).map(e=>e.content):[]
  const first:Message={role:'system',content:expand([expand(s.template),char.system_prompt,...lore].filter(Boolean).join('\n\n'))}
  const tail:Message[]=char.post_history_instructions?[{role:'system',content:expand(char.post_history_instructions)}]:[]
+ return planContext(s,c,m,first,tail,expand)
+}
+export function planContext(s:State,c:Chat,m:Model,first:Message,tail:Message[],expand:(v:string)=>string){
  const sample={...defaults,...s.presets.find(p=>p.id===c.preset)}
  sample.temperature=c.temperature??sample.temperature
  sample.maxTokens=Math.min(c.maxTokens??sample.maxTokens,m.maxCompletion??Infinity)

@@ -1,6 +1,7 @@
+import {copyLink,CopyLink} from './SceneTools'
 import {PullMeter,useMoondream,type PullProgress} from './Moondream'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {RefreshCw,KeyRound,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2,Palette} from 'lucide-react'
+import {RefreshCw,KeyRound,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2,Palette,Copy,Share2} from 'lucide-react'
 import {useStudio} from '../studio'
 import {api,flush,stream} from '../api'
 import {ambience,createId,defaults,type Preset,type State} from '../domain/state'
@@ -100,6 +101,22 @@ export function Language({compact=false}){
  const {t,s,update}=useStudio()
  return <Choice compact={compact} label={t('language')} value={s.language} options={ [['en','English'],['ru','Русский']] } onChange={v=>update(d=>{d.language=v as State['language']})}/>
 }
+function Sharing(){
+ const {s,t,update,setNotice,error,show}=useStudio()
+ const [info,set]=useState<{link:string;lan:boolean}>()
+ useEffect(()=>{api('sharing').then(set).catch(error)},[])
+ async function copy(){
+ if(!info)return
+ if(!await copyLink(info.link)){show(<CopyLink t={t} title="ownerLan" url={info.link} close={()=>show(null)}/>);return}
+ setNotice(t('copied'))
+ }
+ return <section className="section sharing"><h2><Share2/>{t('sharing')}</h2>
+ <button className="captionSwitch" role="switch" aria-checked={s.allowGuestSolo!==false} onClick={()=>update(d=>{d.allowGuestSolo=d.allowGuestSolo===false})}><i/>{t('guestAccess')}</button>
+ <p>{t('sharingHint')}</p>
+ {info&&<><button className="ownerCopy" onClick={copy}><Copy/>{t('ownerLan')}</button>
+ <small>{info.link.split('#')[0]}#owner=••••</small><p>{t(info.lan?'personalLink':'lanHint')}</p></>}
+ </section>
+}
 export function Settings(){
  const {t,s,theme,snapshot,update,show,error,setNotice,settingsTarget,localStatus}=useStudio()
  const helpers=snapshot.catalog.Ollama.filter(m=>m.supportsThinking).map(m=>m.id)
@@ -154,5 +171,6 @@ export function Settings(){
  <section className="section"><h2><SlidersHorizontal/>{t('presets')}</h2>{s.presets.map(p=><div className="presetRow inline" key={p.id}><span>{p.name}</span><Icon title={t('edit')} onClick={()=>show(<PresetForm initial={p}/>)}><Pencil/></Icon><Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>update(d=>{d.presets=d.presets.filter(x=>x.id!==p.id);d.chats.forEach(c=>{if(c.preset===p.id)c.preset=''})})}/>)}><Trash2/></Icon></div>)}
  <button className="link" onClick={()=>show(<PresetForm initial={{...defaults,id:createId(),name:''}}/>)}><Plus/>{t('create')}</button>
  <label>{t('template')}<textarea rows={9} value={s.template} onChange={e=>patch({template:e.target.value})}/></label></section>
+ <Sharing/>
  <section className="section"><h2><BookOpen/>{t('local')}</h2><button onClick={importOld}><Download/>{t('importOld')}</button></section></div></div>
 }

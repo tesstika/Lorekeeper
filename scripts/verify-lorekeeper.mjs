@@ -1,3 +1,4 @@
+import {verifyGroup,ambientTimers} from './verify-group.mjs'
 import {chromium} from 'playwright'
 import {firefox} from 'camoufox-driver'
 import {globSync,mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs'
@@ -18,13 +19,57 @@ const stats=[],errors=[],external=[],checks=[]
 assert.deepEqual(Object.keys(labels.en),Object.keys(labels.ru))
 for(const lang of Object.values(labels))assert(Object.values(lang).every(value=>value.trim()))
 console.log('EN/RU keys per locale',Object.keys(labels.en).length)
+// A short Android viewport with browser bars visible. Drive the scroll surface with
+// browser input, without assigning scrollTop or asking Playwright to reveal the target.
+async function verifyDrawer(page,name,lastItem){
+ const before=page.viewportSize()
+ await page.setViewportSize({width:390,height:640})
+ const body=page.locator('.right .inspectorBody')
+ await body.waitFor()
+ await page.waitForTimeout(420)
+ const start=await body.evaluate(el=>{
+ const box=el.getBoundingClientRect()
+ const x=Math.round(box.left+14),y=Math.round(box.bottom-80)
+ return {x,y,inside:el.contains(document.elementFromPoint(x,y)),top:el.scrollTop,overflow:getComputedStyle(el).overflowY,
+ touch:getComputedStyle(el).touchAction,client:el.clientHeight,height:el.scrollHeight}
+ })
+ assert(start.inside&&start.overflow==='auto'&&start.touch==='pan-y',JSON.stringify(start))
+ assert(start.height>start.client&&start.top===0,JSON.stringify(start))
+ if(name==='chromium'){
+ const cdp=await page.context().newCDPSession(page)
+ try{
+ const swipe=(type,dy)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:start.x,y:start.y-dy}]})
+ await swipe('touchStart',0)
+ for(let i=1;i<=10;i++){await swipe('touchMove',i*36);await page.waitForTimeout(18)}
+ await swipe('touchEnd',360)
+ }finally{await cdp.detach()}
+ }else{
+ await page.mouse.move(start.x,start.y)
+ await page.mouse.wheel(0,start.height)
+ }
+ await page.waitForFunction(selector=>{
+ const el=document.querySelector('.right .inspectorBody')
+ const rect=el.querySelector(selector).getBoundingClientRect()
+ return el.scrollTop>0&&rect.top>=el.getBoundingClientRect().top&&rect.bottom<=innerHeight&&el.scrollHeight-el.scrollTop-el.clientHeight<2
+ },lastItem,{timeout:5000})
+ const end=await body.evaluate((el,selector)=>({scrollTop:el.scrollTop,bottom:el.querySelector(selector).getBoundingClientRect().bottom}),lastItem)
+ const result={name,lastItem,...start,...end}
+ console.log(name,lastItem,start.height,start.client,end.scrollTop,end.bottom)
+ checks.push(result)
+ if(lastItem==='.providerList > div:last-child'&&name==='chromium'){
+ await page.mouse.move(2,2)
+ await page.screenshot({path:join(out,'lobby-guest-solo-mobile-drawer-390.png')})
+ }
+ await page.setViewportSize(before)
+ return result
+}
 const sizes=[[1440,900],[768,1024],[390,844]]
 const bundles=globSync('dist/assets/*.{js,css}').map(file=>{const bytes=readFileSync(file);return {file,bytes:bytes.length,gzip:gzipSync(bytes).length}})
 for(const name of ['chromium','camoufox']){
  if(process.env.ENGINE&&name!==process.env.ENGINE)continue
  if(name==='camoufox')assert(camou,'Set CAMOUFOX_PATH to the Camoufox executable')
  const dir=mkdtempSync(join(tmpdir(),'lorekeeper-v2-'))
- const db=new Storage(dir),server=appFor(db).listen(0,'127.0.0.1')
+ const db=new Storage(dir),server=appFor(db,'test-owner').listen(0,'127.0.0.1')
  await once(server,'listening')
  const url='http://127.0.0.1:'+server.address().port
  let browser,localState='empty',probes=0
@@ -43,6 +88,8 @@ for(const name of ['chromium','camoufox']){
  }
  try{
  browser=name==='chromium'?await chromium.launch({args:['--enable-unsafe-swiftshader','--enable-precise-memory-info']}):await firefox.launch({env:{...process.env,CAMOU_CONFIG_1:JSON.stringify({allowMainWorld:true})},executablePath:camou,firefoxUserPrefs:{'webgl.disabled':false}})
+ await verifyGroup(browser,name,out,verifyDrawer)
+ if(process.env.GROUP_ONLY)continue
  const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'})
  page.setDefaultTimeout(9000)
  page.on('pageerror',e=>errors.push(String(e)))
@@ -53,7 +100,7 @@ for(const name of ['chromium','camoufox']){
  const raf=window.requestAnimationFrame.bind(window)
  window.requestAnimationFrame=cb=>{window.frameRequests++;return raf(cb)}
  })
- await page.goto(url)
+ await page.goto(url+'/#owner=test-owner')
  await page.waitForFunction(()=>Number(document.querySelector('canvas')?.dataset.frames)>4,undefined,{timeout:25000})
  const click=selector=>page.locator(selector).first().click()
  const wait=ms=>page.waitForTimeout(ms)
@@ -72,7 +119,7 @@ for(const name of ['chromium','camoufox']){
  width:innerWidth,height:innerHeight,
  overflow:document.documentElement.scrollWidth-innerWidth,
  elements:[...document.querySelectorAll('.scroll,.pageBody,.composer,aside,main,.timeline')].filter(e=>e.scrollWidth-e.clientWidth>1).map(e=>e.className),
- selects:document.querySelectorAll('select').length,
+ selects:document.querySelectorAll('select').length,checkboxes:document.querySelectorAll('input[type=checkbox]').length,
  radius:Math.max(...Array.from(document.querySelectorAll('button'),b=>parseFloat(getComputedStyle(b).borderRadius))),
  anime:window.AnimeJS?.[0]?.version,manual:window.AnimeJS?.[0]?.engine.useDefaultMainLoop===false,
  adapter:document.querySelector('canvas').dataset.adapter,
@@ -83,7 +130,7 @@ for(const name of ['chromium','camoufox']){
  const {version,manual}=JSON.parse(await page.evaluate('mw:JSON.stringify({version:window.AnimeJS?.[0]?.version,manual:window.AnimeJS?.[0]?.engine.useDefaultMainLoop===false})'))
  info.anime=version;info.manual=manual
  }
- assert.equal(info.overflow,0);assert.deepEqual(info.elements,[]);assert.equal(info.selects,0);assert(info.radius<=3)
+ assert.equal(info.overflow,0);assert.deepEqual(info.elements,[]);assert.equal(info.selects,0);assert.equal(info.checkboxes,0);assert(info.radius<=3)
  assert.equal(info.adapter,'true');assert.equal(info.manual,true);assert.match(info.anime,/5\.1\.0/);assert.match(info.engine,/three.js/);assert(info.dpr<=2)
  return info
  }
@@ -141,6 +188,7 @@ for(const name of ['chromium','camoufox']){
  await page.waitForSelector('[role=dialog] .preview')
  await page.keyboard.press('Escape')
  if(width<1200){await click('[data-action="inspector"]');await wait(370)}
+ if(width===390&&lang==='en')await verifyDrawer(page,name,'section:last-child .range:last-child')
  assert.equal(await page.locator('.legend').count(),4)
  const persona=await page.locator('.inspector [role=combobox] span').nth(2).evaluate(el=>({
  text:el.textContent,scroll:el.scrollWidth,client:el.clientWidth,button:el.parentElement.clientWidth
@@ -261,10 +309,10 @@ for(const name of ['chromium','camoufox']){
  const box=selector=>{const {top,bottom}=document.querySelector(selector).getBoundingClientRect();return [top,bottom]}
  const nav=[...document.querySelectorAll('.rail nav button')].map(el=>el.getBoundingClientRect())
  return {entries:box('.entries'),third:box('.entry:nth-child(3)'),scene:box('.nocturne'),moon:box('.crescent'),
- footer:box('.foot'),navRows:[...new Set(nav.map(r=>r.top))],navColumns:[...new Set(nav.map(r=>r.left))]}
+ footer:box('.foot'),navRows:[...new Set(nav.map(r=>r.top))],navLayout:[...new Set(nav.map(r=>r.top))].map(y=>nav.filter(r=>r.top===y).length)}
  })
  assert.equal(bounds.navRows.length,2)
- assert.equal(bounds.navColumns.length,2)
+ assert.deepEqual(bounds.navLayout,[2,3])
  assert(bounds.entries[1]-bounds.entries[0]>=180)
  assert(bounds.third[1]<=bounds.entries[1])
  assert.equal(bounds.scene[1]-bounds.scene[0],104)
@@ -446,7 +494,7 @@ for(const name of ['chromium','camoufox']){
  await page.reload()
  await page.waitForSelector('article')
  await wait(1200)
- const timers=()=>page.evaluate((name==='camoufox'?'mw:':'')+'(()=>{let n=0;for(let t=window.AnimeJS[0].engine._head;t&&n<100;t=t._next)n++;return n})()')
+ const timers=()=>ambientTimers(page,name)
  const baseline=await timers()
  assert.equal(baseline,4)
  for(let i=0;i<5;i++){
@@ -563,7 +611,7 @@ for(const name of ['chromium','camoufox']){
  stats.push({name,reduced})
  if(name==='chromium'){
  const high=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:3})
- await high.goto(url);await high.waitForFunction(()=>Number(document.querySelector('canvas')?.dataset.frames)>2)
+ await high.goto(url+'/#owner=test-owner');await high.waitForFunction(()=>Number(document.querySelector('canvas')?.dataset.frames)>2)
  assert.equal(await high.evaluate(()=>document.querySelector('canvas').width/innerWidth),2)
  await high.close()
  }
@@ -572,7 +620,7 @@ for(const name of ['chromium','camoufox']){
  await browser?.close()
  server.closeAllConnections();server.close();db.db.close()
  rmSync(dir,{recursive:true,force:true})
- writeFileSync(join(out,'metrics.json'),JSON.stringify({stats,checks,errors,external,bundles},null,2))
+ if(!process.env.GROUP_ONLY)writeFileSync(join(out,'metrics.json'),JSON.stringify({stats,checks,errors,external,bundles},null,2))
  if(errors.length||external.length)console.error(errors,external)
  }
 }

@@ -115,34 +115,35 @@ export function lookup(c:Chat,catalog:Catalog,s:State){
 export function payload(m:Model,plan:ReturnType<typeof prompt>,messages:any[]){
  const {sample:a,mode,budget,window}=plan
  const common={model:m.id,messages,stream:true,...thinkingWire(m,mode,budget)}
- const sampling={temperature:a.temperature,top_p:a.topP,...a.stop?{stop:a.stop.split('\n').filter(Boolean)}:{}}
+ const sampling={temperature:a.temperature,top_p:a.topP,...a.minP!==undefined&&(m.provider==='Ollama'||m.supportedParameters.includes('min_p'))?{min_p:a.minP}:{},...a.stop?{stop:a.stop.split('\n').filter(Boolean)}:{}}
  if(m.provider==='Ollama')return {...common,options:{...sampling,num_ctx:window,num_predict:a.maxTokens,top_k:a.topK,repeat_penalty:a.repeat,frequency_penalty:a.frequency,presence_penalty:a.presence}}
  return {...common,...sampling,max_tokens:a.maxTokens,frequency_penalty:a.frequency,presence_penalty:a.presence,...m.supportedParameters.includes('top_k')?{top_k:a.topK}:{},...m.supportedParameters.includes('repetition_penalty')?{repetition_penalty:a.repeat}:{},stream_options:{include_usage:true}}
 }
-async function withImages(db:Storage,s:State,m:Model,msg:Message,signal:AbortSignal){
+type ImageReader=(file:string)=>Buffer
+async function withImages(db:Storage,s:State,m:Model,msg:Message,signal:AbortSignal,read?:ImageReader){
  if(!msg.images?.length)return {role:msg.role,content:msg.content}
- const images=msg.images.map(img=>db.image(img).toString('base64'))
- if(m.supportsVision)return m.provider==='Ollama'?{...msg,images}:{role:msg.role,content:[{type:'text',text:msg.content},...images.map(data=>({type:'image_url',image_url:{url:'data:image/png;base64,'+data}}))]}
+ const images=msg.images.map(img=>(read?read(img):db.image(img)).toString('base64'))
+ if(m.supportsVision)return m.provider==='Ollama'?{...msg,images}:{role:msg.role,content:[{type:'text',text:msg.content},...images.map(data=>({type:'image_url',image_url:{url:'data:image/'+(read?'webp':'png')+';base64,'+data}}))]}
  if(!s.caption)throw Error('noVision')
  const captions=[]
  for(const [i,img] of images.entries()){
  const key='caption/'+msg.images[i]+'/'+s.captionPrompt
- let caption=db.get(key)
+ let caption=read?undefined:db.get(key)
  if(!caption){
  const r=await request('Ollama','/chat','',signal,{model:'moondream',stream:false,options:{num_ctx:Math.min(2048,db.catalog().Ollama.find(x=>x.id.split(':')[0]==='moondream')?.contextLength??2048)},messages:[{role:'user',content:s.captionPrompt,images:[img]}]})
  caption=((await r.json()) as any).message.content
- db.put(key,caption)
+ if(!read)db.put(key,caption)
  }
  captions.push(caption)
  }
  return {role:msg.role,content:[msg.content,...captions].join('\n')}
 }
-export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit:Emit){
+export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit:Emit,build=prompt,read?:ImageReader){
  let catalog=db.catalog()
- if(c.provider==='Ollama'&&!catalog.Ollama.some(m=>m.id===resolveInstalledOllamaTag(c.model,catalog.Ollama.map(x=>x.id))))catalog=(await refresh('Ollama',db)).catalog
+ if(c.provider==='Ollama'&&!catalog.Ollama.some(m=>m.id===resolveInstalledOllamaTag(c.model,catalog.Ollama.map(x=>x.id))))catalog=(await refresh('Ollama',db,signal)).catalog
  const m=lookup(c,catalog,s),local=m.provider==='Ollama',key=local?'':db.key(m.provider)
  if(!local&&!key)throw Error('needKey')
- const plan=prompt(s,c,m)
+ const plan=build(s,c,m)
  if(plan.overflow)throw Error('overflow')
  let msgs=plan.messages
  if(!m.supportsThinking&&c.stepped){
@@ -155,7 +156,7 @@ export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit
  await consume(answer,(type,text)=>{if(type==='delta'){notes+=text;emit('thought_delta',text)}else if(type==='thought_delta')emit(type,text)})
  msgs=[{...msgs[0],content:msgs[0].content+'\n'+notes},...msgs.slice(1)]
  }
- const messages=await Promise.all(msgs.map(msg=>withImages(db,s,m,msg,signal)))
+ const messages=await Promise.all(msgs.map(msg=>withImages(db,s,m,msg,signal,read)))
  const body=payload(m,plan,messages)
  const timeout=local?signal:AbortSignal.any([signal,AbortSignal.timeout(600000)])
  const off=m.provider==='OpenRouter'&&plan.mode==='off'

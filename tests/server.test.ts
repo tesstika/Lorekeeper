@@ -25,7 +25,7 @@ async function boot(){
  await once(server,'listening')
  cleanup.push(()=>{server.closeAllConnections();server.close()})
  const url='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/'
- const send=(path:string,data?:unknown,method='POST')=>fetch(url+path,{method,headers:{'X-Lorekeeper':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
+ const send=(path:string,data?:unknown,method='POST')=>fetch(url+path,{method,headers:{cookie:'lk_owner='+db.ownerSession(),'X-Lorekeeper':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
  return {db,send,url}
 }
 describe('CharaCard',()=>{
@@ -60,7 +60,7 @@ it('protects mutations, checks revisions and never returns plaintext keys',async
  const {db,url,send}=await boot()
  expect((await fetch(url+'key',{method:'POST'})).status).toBe(403)
  expect((await send('key',{p:'OpenRouter',key:'test-secret'})).ok).toBe(true)
- const snapshot=await (await fetch(url+'state')).json() as {state:State,revision:number}
+ const snapshot=await (await send('state',undefined,'GET')).json() as {state:State,revision:number}
  expect(JSON.stringify(snapshot)).not.toContain('test-secret')
  expect(db.get('key/OpenRouter')).not.toContain('test-secret')
  snapshot.state.language='ru'
@@ -127,7 +127,7 @@ it('unloads local helper after a non-thinking first pass',async()=>{
 })
 it('patches message text, truncates trailing turns for Save & regenerate, and persists dark themes',async()=>{
  const {db,url,send}=await boot()
- const init=await (await fetch(url+'state')).json() as {state:State,revision:number}
+ const init=await (await send('state',undefined,'GET')).json() as {state:State,revision:number}
  expect(init.state.chats[0].messages).toHaveLength(3)
  // In-place edit on user message (id='b')
  const editRes=await send('chats/atlas/messages/b',{text:'Updated chart question.',revision:init.revision},'PATCH')
@@ -142,7 +142,7 @@ it('patches message text, truncates trailing turns for Save & regenerate, and pe
  expect(truncated.messages).toHaveLength(2)
  expect(truncated.messages[1].text).toBe('Show me the drowned stars.')
  // Persist dark theme + rich persona fields
- const latest=await (await fetch(url+'state')).json() as {state:State,revision:number}
+ const latest=await (await send('state',undefined,'GET')).json() as {state:State,revision:number}
  latest.state.theme='grimoire'
  latest.state.personas[0].notes='New secret note.'
  expect((await send('state',latest,'PUT')).ok).toBe(true)
@@ -330,7 +330,7 @@ it('stops after four rejections and reports the final error',async()=>{
  expect(output).not.toContain('reasoning_forced_hidden')
 })
 it('exposes local models even if Ollama version lookup fails',async()=>{
- const {url,db}=await boot()
+ const {url,db,send}=await boot()
  const original=globalThis.fetch
  vi.stubGlobal('fetch',async(input:string,init:RequestInit)=>{
  if(input.startsWith(url))return original(input,init)
@@ -338,7 +338,7 @@ it('exposes local models even if Ollama version lookup fails',async()=>{
  if(input.endsWith('/version'))return new Response('',{status:404})
  return Response.json({capabilities:['thinking']})
  })
- const response=await fetch(url+'providers/ollama/models')
+ const response=await send('providers/ollama/models',undefined,'GET')
  expect(await response.json()).toMatchObject({models:[{id:'writer:latest',supportsThinking:true}]})
  expect(db.catalog().Ollama[0].id).toBe('writer:latest')
 })

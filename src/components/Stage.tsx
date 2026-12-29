@@ -1,0 +1,692 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  ArrowLeft,
+  Archive,
+  Copy,
+  Edit3,
+  KeyRound,
+  Lock,
+  LogOut,
+  PanelRightClose,
+  SendHorizontal,
+  Sparkles,
+  Trash2,
+  Unlock,
+  UserMinus,
+  Users
+} from 'lucide-react'
+import { copyLink, CopyLink, manageLobby, useDecision, usePictures, Pictures, type Ask } from './SceneTools'
+import { api } from '../api'
+import { labels, type T, type Key } from '../i18n'
+import { SeatPersona } from './SeatPersona'
+import type { Person } from '../domain/state'
+import type { Room, GroupMessage } from '../domain/groupPrompt'
+import { Icon, Mark } from './Controls'
+import { Prose } from './Prose'
+import { spotlight } from '../motion/choreography'
+
+type Act = (body: object) => Promise<boolean>
+function Face({ src, code }: { src: string; code: string }) {
+  const url = src?.startsWith('/media/') ? '/api/lobbies/' + code + '/portrait?file=' + src.slice(7) : src
+  return url ? <img className="avatar" alt="" src={url} /> : <Mark className="avatar" />
+}
+function Line({
+  ask,
+  m,
+  t,
+  code,
+  live,
+  edit,
+  act
+}: {
+  ask: Ask
+  m: GroupMessage
+  t: T
+  code: string
+  live: boolean
+  edit: boolean
+  act: Act
+}) {
+  const [draft, set] = useState<string>()
+  return (
+    <article className={(m.senderKind === 'human' ? 'user' : 'assistant') + (live ? ' live' : '')}>
+      <Face src={m.senderAvatar} code={code} />
+      <div className="body">
+        <div className="byline">
+          <b>{m.senderName}</b>
+          {m.model && (
+            <small>
+              {t('ai')} · {m.model.split('/').pop()}
+            </small>
+          )}
+          {edit && !live && (
+            <div className="actions">
+              <Icon title={t('editTurn')} onClick={() => set(m.text)}>
+                <Edit3 />
+              </Icon>
+              <Icon
+                title={t('deleteTurn')}
+                onClick={() => {
+                  ask({
+                    title: 'deleteTurn',
+                    cta: 'deleteTurn',
+                    detail: 'messageWarning',
+                    preview: (
+                      <div>
+                        <b>{m.senderName}</b>
+                        <p>{m.text.slice(0, 160) || t('image')}</p>
+                      </div>
+                    ),
+                    run: () => act({ type: 'delete', id: m.id })
+                  })
+                }}
+              >
+                <Trash2 />
+              </Icon>
+            </div>
+          )}
+        </div>
+        <Pictures t={t} images={m.images?.map((file) => '/api/lobbies/' + code + '/media/' + file)} />
+        {m.reasoningHidden && <span className="reasoningHint">{t('reasoningHidden')}</span>}
+        {m.thought && (
+          <details className="groupVeil">
+            <summary>✧　{t('veil')}</summary>
+            <p>{m.thought}</p>
+          </details>
+        )}
+        {draft === undefined ? (
+          <Prose text={m.text || (live ? '…' : '')} />
+        ) : (
+          <>
+            <textarea rows={4} maxLength={16000} value={draft} onChange={(e) => set(e.target.value)} />
+            <button onClick={() => set(undefined)}>{t('cancel')}</button>
+            <button
+              className="primary"
+              disabled={!draft.trim()}
+              onClick={async () => {
+                if (await act({ type: 'edit', id: m.id, text: draft })) set(undefined)
+              }}
+            >
+              {t('save')}
+            </button>
+          </>
+        )}
+      </div>
+    </article>
+  )
+}
+type EditLobby = (room: Room, id?: string) => void
+function Cast({
+  mine,
+  personas,
+  ask,
+  report,
+  edit,
+  room: r,
+  t,
+  act,
+  host,
+  close,
+  back
+}: {
+  mine: string
+  personas?: Person[]
+  ask: Ask
+  report: (e: unknown) => void
+  edit?: EditLobby
+  room: Room
+  t: T
+  act: Act
+  host: boolean
+  close: () => void
+  back: () => void
+}) {
+  const [editing, select] = useState<string>()
+  const person = r.members.find((p) => p.id === editing)
+  const active = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => spotlight(active.current), [r.live?.id])
+  const queue = r.turnMode === 'queue',
+    open = r.status === 'active'
+  return (
+    <aside className="inspector groupCast">
+      <header>
+        <Users />
+        <h2>{t('groupCast')}</h2>
+        <small>
+          {r.members.length} / {r.maxParticipants}
+        </small>
+        <Icon title={t('close')} onClick={close}>
+          <PanelRightClose />
+        </Icon>
+      </header>
+      {open && person && (
+        <SeatPersona
+          key={person.id}
+          code={r.code}
+          t={t}
+          seat={person}
+          personas={host ? personas : undefined}
+          close={() => select(undefined)}
+        />
+      )}
+      <div className="inspectorBody">
+        <section>
+          {r.members.map((p) => {
+            const ai = p.kind === 'ai',
+              online = r.online.includes(p.id),
+              live = r.live?.memberId === p.id
+
+            return (
+              <div
+                key={p.id}
+                data-seat={p.name}
+                className={'groupSeat' + (live ? ' speaking' : '')}
+                ref={live ? active : null}
+              >
+                <div className="seatFace">
+                  <Face src={p.avatar} code={r.code} />
+                  {!ai && <i className={online ? 'online' : ''} title={t(online ? 'online' : 'offline')} />}
+                </div>
+                <div className="seatText">
+                  <b>{p.name}</b>
+                  {ai ? (
+                    <>
+                      <small>{p.model?.split('/').pop()}</small>
+                      <small>
+                        {p.provider} · {t(p.thinkingMode!)}
+                      </small>
+                    </>
+                  ) : (
+                    <small className={r.typing.includes(p.id) ? 'shimmer' : ''}>
+                      {r.typing.includes(p.id) ? (
+                        t('typingNow')
+                      ) : (
+                        <>
+                          <span>{[t(p.role), p.pronouns].filter(Boolean).join(' · ')}</span>
+                          {p.title && <span>{p.title}</span>}
+                        </>
+                      )}
+                    </small>
+                  )}
+                </div>
+                {open && !ai && (host || p.id === mine) && (
+                  <Icon
+                    className="icon seatEdit"
+                    data-action="edit-persona"
+                    title={t('editPersona') + ' · ' + p.name}
+                    onClick={() => select(p.id)}
+                  >
+                    <Edit3 />
+                  </Icon>
+                )}
+                {host && open && ai && edit && (
+                  <Icon className="icon seatEdit" title={t('edit') + ' · ' + p.name} onClick={() => edit(r, p.id)}>
+                    <Edit3 />
+                  </Icon>
+                )}
+                {host && open && ai && (
+                  <button
+                    className="cue"
+                    disabled={!live && !queue && !!r.live}
+                    onClick={() => act(live ? { type: 'stop' } : { type: 'speak', id: p.id })}
+                  >
+                    {t(live ? 'stop' : queue && r.live ? 'enqueue' : 'speak')}
+                  </button>
+                )}
+                {host && open && p.role === 'guest' && (
+                  <Icon
+                    title={t('kick')}
+                    onClick={() => {
+                      ask({
+                        title: 'kick',
+                        cta: 'kick',
+                        detail: 'kickWarning',
+                        preview: (
+                          <>
+                            <Face src={p.avatar} code={r.code} />
+                            <b>{p.name}</b>
+                          </>
+                        ),
+                        run: () => act({ type: 'kick', id: p.id })
+                      })
+                    }}
+                  >
+                    <UserMinus />
+                  </Icon>
+                )}
+              </div>
+            )
+          })}
+          {Array.from({ length: r.maxParticipants - r.members.length }, (_, i) => (
+            <div className="openSeat" key={i}>
+              {t('freeSeat')}
+            </div>
+          ))}
+        </section>
+        <section>
+          <div className="caption">
+            <Sparkles />
+            {t('director')}
+          </div>
+          {host && open ? (
+            <div className="groupTabs">
+              {(['manual', 'queue'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  aria-pressed={r.turnMode === mode}
+                  onClick={() => act({ type: 'director', turnMode: mode, autoReply: false })}
+                >
+                  {t(mode)}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>{t(r.turnMode)}</p>
+          )}
+          {queue && (
+            <>
+              <button
+                className="twoPass"
+                disabled={!host || !open}
+                aria-pressed={r.autoReply}
+                onClick={() => act({ type: 'director', turnMode: 'queue', autoReply: !r.autoReply })}
+              >
+                <i />
+                {t('autoCue')}
+              </button>
+              <div className="queueList">
+                {r.queue.map((id) => r.members.find((p) => p.id === id)?.name).join(' → ')}
+              </div>
+            </>
+          )}
+        </section>
+        {!open && (
+          <section className="archivedBanner">
+            <Archive />
+            {t('closedLobby')}
+          </section>
+        )}
+        {(host || open) && (
+          <section className="groupControls">
+            {host ? (
+              <>
+                {open ? (
+                  <>
+                    {edit && (
+                      <button data-action="edit-lobby" onClick={() => edit(r)}>
+                        <Edit3 />
+                        {t('editLobby')}
+                      </button>
+                    )}
+                    <button onClick={() => act({ type: 'lock', locked: !r.locked })}>
+                      {r.locked ? <Unlock /> : <Lock />}
+                      {t(r.locked ? 'unlockLobby' : 'lockLobby')}
+                    </button>
+                    <button
+                      onClick={() =>
+                        ask({
+                          title: 'newCode',
+                          cta: 'newCode',
+                          detail: 'rotateWarning',
+                          preview: (
+                            <b>
+                              {r.title} · {r.code}
+                            </b>
+                          ),
+                          run: () => act({ type: 'rotate' })
+                        })
+                      }
+                    >
+                      <KeyRound />
+                      {t('newCode')}
+                    </button>
+                    <button data-action="archive" onClick={() => manageLobby(t, ask, r, 'archive', () => {}, report)}>
+                      <Archive />
+                      {t('archiveLobby')}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    data-action="restore"
+                    className="primary"
+                    onClick={() => manageLobby(t, ask, r, 'restore', () => {}, report)}
+                  >
+                    <Archive />
+                    {t('restoreLobby')}
+                  </button>
+                )}
+                <button data-action="delete" onClick={() => manageLobby(t, ask, r, 'delete', back, report)}>
+                  <Trash2 />
+                  {t('deleteLobby')}
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={async () => {
+                  if (await act({ type: 'leave' })) back()
+                }}
+              >
+                {t('leaveLobby')}
+              </button>
+            )}
+          </section>
+        )}
+      </div>
+    </aside>
+  )
+}
+type Props = {
+  personas?: Person[]
+  edit?: EditLobby
+  t: T
+  code: string
+  nav: ReactNode
+  back: () => void
+  me?: string
+  ctrl?: boolean
+}
+export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }: Props) {
+  const [code, setCode] = useState(initial),
+    [room, set] = useState<Room>(),
+    [right, toggle] = useState(innerWidth >= 1200)
+  const [notice, show] = useState<Key>(),
+    [connected, online] = useState(false),
+    [removed, remove] = useState(false)
+  const [text, write] = useState(''),
+    [sending, wait] = useState(false)
+  const scroll = useRef<HTMLDivElement>(null),
+    pinned = useRef(true),
+    last = useRef(0)
+  const path = 'lobbies/' + code + '/'
+  const { ask, dialog } = useDecision(t)
+  const [copyUrl, setCopy] = useState('')
+  const pictures = usePictures(t, 'lobbies/' + code, show, sending)
+  useEffect(() => {
+    if (location.hostname.endsWith('.trycloudflare.com')) {
+      let endpoint = path + 'snapshot'
+      let alive = true,
+        timer: number
+      async function refresh() {
+        try {
+          const r: Room = await api(endpoint)
+          if (!alive) return
+          endpoint = 'lobbies/' + r.id + '/snapshot'
+          set(r)
+          online(true)
+          if (r.code !== code) {
+            if (me) history.replaceState(null, '', '/lobby/' + r.code)
+            setCode(r.code)
+            return
+          }
+        } catch (e) {
+          if (!alive) return
+          online(false)
+          if (e instanceof Error && ['invalid', 'missingLobby'].includes(e.message)) {
+            remove(true)
+            return
+          }
+        }
+        timer = window.setTimeout(refresh, 1200)
+      }
+      void refresh()
+      return () => {
+        alive = false
+        clearTimeout(timer)
+      }
+    }
+    const stream = new EventSource('/api/' + path + 'events')
+    const listen = (event: string, f: (data: any) => void) =>
+      stream.addEventListener(event, (e) => f(JSON.parse((e as MessageEvent).data)))
+    for (const event of ['snapshot', 'join', 'leave', 'change', 'message', 'done'])
+      listen(event, (r: Room) => {
+        set(r)
+        online(true)
+        if (r.code !== code) {
+          if (me) history.replaceState(null, '', '/lobby/' + r.code)
+          setCode(r.code)
+        }
+      })
+    for (const event of ['typing', 'presence', 'start']) listen(event, (data) => set((r) => r && { ...r, ...data }))
+    listen('queue', (queue) => set((r) => r && { ...r, queue }))
+    for (const event of ['delta', 'thought'])
+      listen(event, (chunk) =>
+        set((r) => {
+          const key = event === 'delta' ? 'text' : 'thought'
+          return r?.live ? { ...r, live: { ...r.live, [key]: r.live[key] + chunk } } : r
+        })
+      )
+    listen('issue', show)
+    listen('lobby_deleted', () => {
+      stream.close()
+      back()
+    })
+    listen('removed', () => {
+      stream.close()
+      remove(true)
+    })
+    stream.onerror = () => {
+      online(false)
+      if (stream.readyState === EventSource.CLOSED) remove(true)
+    }
+    return () => stream.close()
+  }, [code])
+  useEffect(() => {
+    const wide = matchMedia('(min-width:1200px)')
+    const resize = () => toggle(wide.matches)
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !document.querySelector('[role=dialog]') && !wide.matches) toggle(false)
+    }
+    wide.addEventListener('change', resize)
+    document.addEventListener('keydown', escape)
+    return () => {
+      wide.removeEventListener('change', resize)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => show(undefined), 4200)
+    return () => clearTimeout(timer)
+  }, [notice])
+  useLayoutEffect(() => {
+    const el = scroll.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [room?.messages.length, room?.live?.text, room?.live?.thought])
+  const act: Act = async (body) => {
+    try {
+      await api(path + 'action', body)
+      return true
+    } catch (e) {
+      show(e instanceof Error && Object.hasOwn(labels.en, e.message) ? (e.message as Key) : 'providerError')
+      return false
+    }
+  }
+  async function submit() {
+    if ((!text.trim() && !pictures.images.length) || pictures.busy || sending || !connected) return
+    wait(true)
+    if (await act({ type: 'message', text, images: pictures.images })) {
+      pictures.clear()
+      write('')
+      last.current = 0
+      pinned.current = true
+    }
+    wait(false)
+  }
+  async function copy() {
+    const link = location.origin + '/lobby/' + code
+    if (await copyLink(link)) show('copied')
+    else setCopy(link)
+  }
+  if (!room || removed)
+    return (
+      <main className="gate">
+        <button onClick={back}>
+          <ArrowLeft />
+          {t(removed ? 'accessEnded' : 'lostConnection')}
+        </button>
+      </main>
+    )
+  const mine = me || room.hostMemberId,
+    host = mine === room.hostMemberId,
+    open = room.status === 'active'
+  const typing = room.members.filter((p) => p.id !== mine && room.typing.includes(p.id)).map((p) => p.name)
+  return (
+    <div className={'roomWrap ' + (right ? 'right' : '')}>
+      {dialog}
+      {copyUrl && <CopyLink t={t} title="inviteCopy" url={copyUrl} close={() => setCopy('')} />}
+      <main className="reading groupReading">
+        <header>
+          {nav}
+          {(!me || host) && (
+            <Icon title={t('lobbies')} onClick={back}>
+              <ArrowLeft />
+            </Icon>
+          )}
+          {room.cover && <img className="stageCover" alt="" src={'/api/lobbies/' + code + '/cover?v=' + room.cover} />}
+          <div className="headline">
+            <h2>{room.title}</h2>
+            <div className="metadata">
+              <span>{t('groupStory')}</span>
+              <small>
+                {room.members.length} / {room.maxParticipants}
+              </small>
+            </div>
+          </div>
+          {!host && (
+            <button
+              className="exitRoom"
+              title={t('leaveLobby')}
+              onClick={async () => {
+                if (open) await act({ type: 'leave' })
+                back()
+              }}
+            >
+              <LogOut />
+              <span>{t('leaveLobby')}</span>
+            </button>
+          )}
+          <button className="inviteChip" onClick={copy} title={t('inviteCopy')}>
+            <Copy />
+            {code}
+          </button>
+          {!right && (
+            <Icon title={t('groupCast')} onClick={() => toggle(true)}>
+              <Users />
+            </Icon>
+          )}
+        </header>
+        <div
+          className="scroll"
+          ref={scroll}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70
+          }}
+        >
+          <div className="timeline">
+            <div className="chapter">
+              <span>✦</span>
+              {t(room.scenario ? 'premise' : 'groupStory')}
+              <span>✦</span>
+            </div>
+            {!room.messages.length && !room.live && host && room.members.length < room.maxParticipants && open && (
+              <p className="groupHint">{t('inviteHint')}</p>
+            )}
+            {room.scenario && (
+              <div className="groupPremise">
+                <Prose text={room.scenario} />
+              </div>
+            )}
+            {[...room.messages, ...(room.live ? [room.live] : [])].map((m) => (
+              <Line
+                ask={ask}
+                key={m.id}
+                t={t}
+                code={code}
+                m={m}
+                act={act}
+                live={room.live === m}
+                edit={open && (host || m.memberId === mine)}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="ground">
+          {!open ? (
+            <small>{t('closedLobby')}</small>
+          ) : (
+            <div className="composer">
+              {pictures.preview}
+              <textarea
+                onPaste={pictures.paste}
+                rows={2}
+                placeholder={t('write')}
+                maxLength={16000}
+                value={text}
+                readOnly={sending}
+                onChange={(e) => {
+                  const v = e.target.value
+                  write(v)
+                  if (!v || Date.now() - last.current > 1200) {
+                    last.current = v ? Date.now() : 0
+                    void act({ type: 'typing', active: !!v })
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.nativeEvent.isComposing &&
+                    !e.shiftKey &&
+                    (!ctrl || e.ctrlKey || e.metaKey)
+                  ) {
+                    e.preventDefault()
+                    void submit()
+                  }
+                }}
+              />
+              <div className="tools">
+                {pictures.attach}
+                <small className={typing.length ? 'shimmer' : ''}>
+                  {!connected
+                    ? t('lostConnection')
+                    : typing.length
+                      ? typing.join(', ') + ' ' + t('typingNow')
+                      : room.members.find((p) => p.id === mine)?.name}
+                </small>
+                <button
+                  className="primary"
+                  disabled={(!text.trim() && !pictures.images.length) || pictures.busy || sending || !connected}
+                  onClick={submit}
+                >
+                  {t('send')}
+                  <SendHorizontal />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+      <div className="side end" inert={!right}>
+        <Cast
+          mine={mine}
+          personas={personas}
+          ask={ask}
+          report={() => show('providerError')}
+          edit={edit}
+          t={t}
+          room={room}
+          host={host}
+          close={() => toggle(false)}
+          back={back}
+          act={act}
+        />
+      </div>
+      {right && <div className="shade" onClick={() => toggle(false)} />}
+      {notice && (
+        <div role="status" className="toast">
+          {t(notice)}
+        </div>
+      )}
+    </div>
+  )
+}

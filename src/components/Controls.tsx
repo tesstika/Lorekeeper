@@ -23,8 +23,9 @@ export function Range({label,value,min=0,max,step=1,display,onChange}:{label:str
  return <label className="range"><span>{label}<output>{display??value}</output></span><input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(+e.target.value)}/></label>
 }
 export type Option=string|[string,string,string?]
-export function Choice({label,value,options,onChange,search=false,compact=false,stacked=false}:{label:string;value:string;options:Option[];onChange:(v:string)=>void;search?:boolean;compact?:boolean;stacked?:boolean}){
- const {t}=useStudio()
+export function Choice({label,value,options,onChange,search=false,compact=false,stacked=false,translate}:{translate?:import('../i18n').T;label:string;value:string;options:Option[];onChange:(v:string)=>void;search?:boolean;compact?:boolean;stacked?:boolean}){
+ const studio=useStudio()
+ const t=translate??studio.t
  const [open,toggle]=useState(false),[query,filter]=useState(''),[index,setIndex]=useState(0)
  const anchor=useRef<HTMLButtonElement>(null),menu=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null)
  const id=useId()
@@ -72,8 +73,9 @@ export function Choice({label,value,options,onChange,search=false,compact=false,
  {!items.length&&<p>{t('noMatches')}</p>}</div></div>,document.body)
  return <>{compact?control:<Field label={label} stacked={stacked}>{control}</Field>}{popup}</>
 }
-export function Modal({title,children,footer,className='',headerExtra}:{title:string;children:ReactNode;footer?:ReactNode;className?:string;headerExtra?:ReactNode}){
- const {t,show}=useStudio()
+export function Modal({title,children,footer,className='',headerExtra,translate,dismiss}:{title:string;children:ReactNode;footer?:ReactNode;className?:string;headerExtra?:ReactNode;translate?:import('../i18n').T;dismiss?:()=>void}){
+ const studio=useStudio()
+ const t=translate??studio.t,show=dismiss??studio.show
  const panel=useRef<HTMLDivElement>(null)
  useEffect(()=>{
  const prev=document.activeElement as HTMLElement
