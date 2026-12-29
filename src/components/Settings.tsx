@@ -1,0 +1,91 @@
+import {useState} from 'react'
+import {RefreshCw,KeyRound,Globe,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2} from 'lucide-react'
+import {useStudio} from '../studio'
+import {api,flush,stream} from '../api'
+import {ambience,createId,defaults,type Preset,type State} from '../domain/state'
+import {efforts,providers,type Provider,type Mode,type Override} from '../domain/capabilities'
+import {Choice,Range,Icon,Modal,Confirm,type Option} from './Controls'
+import {modelOptions} from './Inspector'
+import type {Key} from '../i18n'
+const curated=['hf.co/BeaverAI/Rocinante-XL-16B-v1b-GGUF:Q4_K_M','hf.co/jwhisenhunt/Cydonia-24B-v4.3-absolute-heresy-Q4_K_M-GGUF','hf.co/Bluerosesbutterfly/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed.i1-Q4_K_M','qwen3:8b','moondream']
+function ProviderPanel({p}:{p:Provider}){
+ const {t,snapshot,setSnapshot,error,setNotice}=useStudio()
+ const [key,setKey]=useState(''),[busy,setBusy]=useState(false),[tag,setTag]=useState(''),[progress,report]=useState('')
+ const local=p==='Ollama'
+ async function save(value:string){
+ try{
+ await api('key',{p,key:value})
+ setSnapshot(x=>({...x,keys:[...x.keys.filter(v=>v!==p),...value?[p]:[]]}))
+ setKey('');setNotice(t('saved'))
+ }catch(e){error(e)}
+ }
+ async function refresh(pull=false){
+ setBusy(true);report(t('loading'))
+ function apply(data:any){setSnapshot(x=>({...x,catalog:data.catalog,version:data.version||x.version}))}
+ try{
+ if(pull)await stream('pull',{tag},(event,data)=>{
+ if(event==='progress')report(t('pull')+' · '+data.percent+'%')
+ if(event==='catalog')apply(data)
+ })
+ else apply(await api('refresh',{p}))
+ report(t('connected'))
+ }catch(e){error(e);report('')}finally{setBusy(false)}
+ }
+ return <div className="provider"><div className="inline"><h3>{p}</h3><small>{local?t('keyless')+(snapshot.version?' · v'+snapshot.version:''):snapshot.keys.includes(p)?t('configured'):t('key')}</small></div>
+ {!local?<div className="inline"><input aria-label={p+' '+t('key')} autoComplete="new-password" type="password" placeholder={t('key')} value={key} onChange={e=>setKey(e.target.value)}/><button disabled={!key.trim()} onClick={()=>save(key)}>{t('save')}</button>{snapshot.keys.includes(p)&&<Icon title={t('remove')} onClick={()=>save('')}><Trash2/></Icon>}</div>:<>
+ <Choice label={t('model')} options={curated} value={tag} onChange={setTag}/>
+ <div className="inline"><input aria-label={t('tag')} value={tag} placeholder={t('tag')} onChange={e=>setTag(e.target.value)}/><button disabled={busy||!tag.trim()} onClick={()=>refresh(true)}><Download/>{t('pull')}</button></div></>}
+ <div className="inline"><button className="link" disabled={busy} onClick={()=>refresh()}><RefreshCw/>{t('refresh')}</button><small>{progress||t('models')+' · '+snapshot.catalog[p].length}</small></div></div>
+}
+function Overrides(){
+ const {t,s,c,snapshot,update}=useStudio()
+ const [p,provider]=useState<Provider>(c?.provider??'UnoRouter'),[id,model]=useState(c?.model??'')
+ const key=p+'/'+id,o=s.overrides[key]??{},list=snapshot.catalog[p]
+ function save(v:Override){update(d=>{d.overrides[key]={...o,...v}})}
+ return <><h3>{t('overrides')}</h3>
+ <Choice label={t('provider')} options={[...providers]} value={p} onChange={v=>{provider(v as Provider);model(snapshot.catalog[v as Provider][0]?.id??'')}}/>
+ <Choice label={t('model')} options={modelOptions(list,t)} search value={id} onChange={model}/>
+ {id&&<div className="override"><label>{t('context')}<input type="number" min={1} placeholder={String(list.find(m=>m.id===id)?.contextLength??'')} value={o.contextLength??''} onChange={e=>save({contextLength:Math.max(0,+e.target.value)||undefined})}/></label>
+ {(['supportsThinking','supportsVision'] as const).map(k=><Choice key={k} label={t(k==='supportsThinking'?'thinking':'vision')} value={String(o[k]??'')} options={[[ '',t('inherit')],['true',t('on')],['false',t('off')]]} onChange={v=>save({[k]:v?v==='true':undefined})}/>)}
+ <button className="link" onClick={()=>update(d=>{delete d.overrides[key]})}>{t('reset')}</button></div>}
+ {Object.keys(s.overrides).map(k=><button className="pick" key={k} onClick={()=>{provider(k.split('/')[0] as Provider);model(k.slice(k.indexOf('/')+1))}}>{k} · {s.overrides[k].contextLength}</button>)}</>
+}
+function PresetForm({initial}:{initial:Preset}){
+ const {t,show,update}=useStudio()
+ const [p,set]=useState(initial)
+ return <Modal title={t('preset')}><label>{t('name')}<input value={p.name} onChange={e=>set({...p,name:e.target.value})}/></label>
+ {(['temperature','maxTokens','topP','topK','frequency','presence','repeat'] as const).map(k=><label key={k}>{t(k)}<input type="number" value={p[k]} step={k==='topK'||k==='maxTokens'?1:.01} onChange={e=>set({...p,[k]:+e.target.value})}/></label>)}
+ <label>{t('stops')}<textarea value={p.stop} onChange={e=>set({...p,stop:e.target.value})}/></label>
+ <footer><button className="primary" disabled={!p.name.trim()||p.maxTokens<1} onClick={()=>{update(d=>{const i=d.presets.findIndex(x=>x.id===p.id);if(i<0)d.presets.push(p);else d.presets[i]=p});show(null)}}>{t('save')}</button></footer></Modal>
+}
+export function Language({compact=false}){
+ const {t,s,update}=useStudio()
+ return <Choice compact={compact} label={t('language')} value={s.language} options={ [['en','English'],['ru','Русский']] } onChange={v=>update(d=>{d.language=v as State['language']})}/>
+}
+export function Settings(){
+ const {t,s,snapshot,update,show,error}=useStudio()
+ const patch=(changes:Partial<State>)=>update(d=>Object.assign(d,changes))
+ const options:Mode[]=['auto','off','on',...efforts,'budget']
+ async function importOld(){
+ try{await flush();const count=await api('import/lorekeeper-old',{});alert(t('imported')+' · '+count);location.reload()}catch(e){error(e)}
+ }
+ const installed=snapshot.catalog.Ollama.some(m=>m.id.split(':')[0]==='moondream')
+ return <div className="settings"><div>
+ <section className="section"><h2><Monitor/>{t('display')}</h2>
+ <Language/><Choice label={t('ambience')} value={s.ambience} options={ambience.map(v=>[v,t(v)])} onChange={v=>patch({ambience:v as State['ambience']})}/>
+ <Range label={t('intensity')} max={100} value={s.intensity} onChange={intensity=>patch({intensity})}/>
+ <Range label={t('scale')+' (%)'} min={80} max={140} step={5} value={s.scale} onChange={scale=>patch({scale})}/>
+ <Choice label={t('shortcut')} value={s.ctrl?'Ctrl + Enter':'Enter'} options={['Enter','Ctrl + Enter']} onChange={v=>patch({ctrl:v!=='Enter'})}/></section>
+ <section className="section"><h2><Brain/>{t('thinkingSettings')}</h2>
+ <Choice label={t('mode')} value={s.mode} options={options.map(v=>[v,t(v)])} onChange={v=>patch({mode:v as Mode})}/>
+ <Choice label={t('helper')} value={s.helper} options={snapshot.catalog.Ollama.filter(m=>m.supportsThinking).map(m=>m.id)} onChange={helper=>patch({helper})}/>
+ <Overrides/></section>
+ <section className="section"><h2><Image/>{t('caption')}</h2>
+ <label className="check"><input type="checkbox" checked={s.caption} onChange={e=>patch({caption:e.target.checked})}/>Moondream2 · {t(installed?'installed':'notInstalled')}</label>
+ <label>{t('captionPrompt')}<textarea value={s.captionPrompt} onChange={e=>patch({captionPrompt:e.target.value})}/></label></section></div>
+ <div><section className="section"><h2><KeyRound/>{t('providers')}</h2>{providers.map(p=><ProviderPanel p={p} key={p}/>)}</section>
+ <section className="section"><h2><SlidersHorizontal/>{t('presets')}</h2>{s.presets.map(p=><div className="inline" key={p.id}><span>{p.name}</span><Icon title={t('edit')} onClick={()=>show(<PresetForm initial={p}/>)}><Pencil/></Icon><Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>update(d=>{d.presets=d.presets.filter(x=>x.id!==p.id);d.chats.forEach(c=>{if(c.preset===p.id)c.preset=''})})}/>)}><Trash2/></Icon></div>)}
+ <button className="link" onClick={()=>show(<PresetForm initial={{...defaults,id:createId(),name:''}}/>)}><Plus/>{t('create')}</button>
+ <label>{t('template')}<textarea rows={9} value={s.template} onChange={e=>patch({template:e.target.value})}/></label></section>
+ <section className="section"><h2><BookOpen/>{t('local')}</h2><button onClick={importOld}><Download/>{t('importOld')}</button></section></div></div>
+}

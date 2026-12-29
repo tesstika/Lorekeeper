@@ -1,0 +1,53 @@
+import {Brain,SlidersHorizontal,Eye,Orbit,PanelRightClose} from 'lucide-react'
+import {prompt} from '../domain/context'
+import {defaults,modelKey} from '../domain/state'
+import {modes,providers,overrideModel,type Model,type Mode,type Provider} from '../domain/capabilities'
+import {useStudio} from '../studio'
+import {Choice,Icon,Range,Modal,type Option} from './Controls'
+import type {T} from '../i18n'
+export const abbreviated=(n:number)=>n>=1000?Math.round(n/1000)+'k':String(n)
+export const modelOptions=(models:Model[],t:T):Option[]=>models.map(m=>[m.id,m.id,[abbreviated(m.contextLength),m.supportsThinking&&t('thinking'),m.supportsVision&&t('vision')].filter(Boolean).join(' · ')])
+export function Preview(){
+ const {s,c,model,t}=useStudio()
+ const plan=prompt(s,c,model)
+ return <Modal title={t('what')}><p>{t('dropped')} · {plan.dropped}</p>{plan.messages.map((m,i)=><div key={i} className="preview"><b>{m.role==='system'?t('system'):m.role==='user'?t('you'):s.characters.find(a=>a.id===c.character)?.name}</b><pre>{m.content}</pre>{m.images?.map(img=><img key={img} className="avatar" src={img}/>)}</div>)}</Modal>
+}
+export function ModeSelect({compact=false}){
+ const {c,s,t,model,patch}=useStudio()
+ const list=modes(model)
+ const mode=c.mode??s.mode
+ return model.supportsThinking?<Choice label={t('mode')} compact={compact} options={list.map(v=>[v,t(v)])} value={list.includes(mode)?mode:'auto'} onChange={v=>patch({mode:v as Mode})}/>:<label className="check"><input type="checkbox" checked={!!c.stepped} onChange={e=>patch({stepped:e.target.checked})}/>{t('stepped')}</label>
+}
+export function Inspector(){
+ const {s,c,model:m,t,patch,snapshot,show,setRight}=useStudio()
+ const plan=prompt(s,c,m),parts=['system','history','reserve','available'] as const
+ const source=m.source==='Ollama'?'Ollama /api/show':m.source==='OpenRouter'||m.source==='UnoRouter'?m.source+' API':t(m.source)
+ const fmt=(n:number)=>n.toLocaleString(s.language)
+ const sample=s.presets.find(x=>x.id===c.preset)??defaults
+ const models=snapshot.catalog[c.provider].map(a=>overrideModel(a,s.overrides[c.provider+'/'+a.id]))
+ const sizes=Array.from(new Set([2048,4096,8192,16384,32768,65536,131072,262144,m.contextLength,c.context||0])).filter(n=>n>0&&n<=m.contextLength).sort((a,b)=>a-b)
+ return <aside className="inspector"><header><h2>{t('inspector')}</h2><Icon title={t('close')} onClick={()=>setRight(false)}><PanelRightClose/></Icon></header>
+ <section className="gauge"><div className="caption"><Orbit/>{t('context')}</div>
+ <div className="usage"><strong>{fmt(plan.window-plan.available)}</strong> / {fmt(plan.window)} <small>{source}</small></div>
+ <div className="bar">{parts.map(k=><div key={k} className={k} style={{width:100*plan[k]/plan.window+'%',minWidth:plan[k]?3:0}}/>)}</div>
+ {parts.map(k=><div className="legend" key={k}><i className={k}/>{t(k)}<span>{fmt(plan[k])}</span></div>)}
+ {!!plan.dropped&&<small>{t('dropped')} · {plan.dropped}</small>}
+ {c.calibration?.model===modelKey(c)&&<small>{t('measured')} · {fmt(c.calibration.promptTokens)}</small>}
+ {plan.overflow&&<p className="warning">{t('overflow')}</p>}
+ <button className="link" onClick={()=>show(<Preview/>)}><Eye/>{t('what')}</button>
+ </section>
+ <section><div className="caption"><Brain/>{t('mode')}</div>
+ {!m.supportsThinking&&<p>{t('noThinking')}</p>}
+ <ModeSelect compact/>
+ {plan.mode==='budget'&&<Range label={t('budget')} min={128} max={Math.max(128,Math.min(32768,plan.window-plan.sample.maxTokens))} step={128} value={plan.budget} onChange={budget=>patch({budget})}/>}
+ </section>
+ <section><div className="caption"><SlidersHorizontal/>{t('configuration')}</div>
+ <Choice label={t('provider')} value={c.provider} options={[...providers]} onChange={v=>patch({provider:v as Provider,model:snapshot.catalog[v as Provider][0]?.id??'',context:undefined,mode:undefined})}/>
+ <Choice label={t('model')} search options={modelOptions(models,t)} value={c.model} onChange={model=>patch({model,context:undefined,mode:undefined})}/>
+ <Choice label={t('persona')} value={c.personaNone?'none':c.persona||''} options={[[ '',t('default')],['none',t('none')],...s.personas.map(p=>[p.id,p.name] as Option)]} onChange={v=>patch({personaNone:v==='none',persona:v==='none'?'':v})}/>
+ <Choice label={t('preset')} value={c.preset||''} options={[[ '',t('default')],...s.presets.map(p=>[p.id,p.name] as Option)]} onChange={preset=>patch({preset,maxTokens:undefined,temperature:undefined})}/>
+ <Choice label={t('contextBudget')} value={String(c.context||'')} options={[[ '',t('auto')+' · '+fmt(m.contextLength)],...sizes.map(n=>[String(n),fmt(n)] as Option)]} onChange={v=>patch({context:+v||undefined})}/>
+ <Range label={t('temperature')} max={2} step={.01} value={c.temperature??sample.temperature} onChange={temperature=>patch({temperature})}/>
+ <Range label={t('maxTokens')} min={64} max={Math.min(plan.window,m.maxCompletion??32768)} step={64} value={plan.sample.maxTokens} onChange={maxTokens=>patch({maxTokens})}/>
+ </section></aside>
+}

@@ -1,0 +1,108 @@
+import {describe,it,expect} from 'vitest'
+import {ollamaModel,routerModel,overrideModel,modes,thinkingWire,resolveInstalledOllamaTag,efforts} from '../src/domain/capabilities'
+import {estimate,prompt,normalizeSystemPlacement,normalizeTrailingAssistants} from '../src/domain/context'
+import {identity,modelKey} from '../src/domain/state'
+import {seed,starter} from '../server/seed'
+import {payload} from '../server/providers'
+import {consume,ThinkSplit} from '../server/stream'
+import {labels} from '../src/i18n'
+describe('OpenRouter',()=>{
+ it.each(['reasoning','include_reasoning'])('reads %s and stricter limits',parameter=>{
+ const m=routerModel({id:'m',supported_parameters:[parameter],context_length:8192,top_provider:{context_length:4096,max_completion_tokens:222}})
+ expect(m).toMatchObject({contextLength:4096,supportsThinking:true,maxCompletion:222,thinkingLevels:efforts})
+ expect(thinkingWire(m,'budget',320)).toEqual({reasoning:{max_tokens:320}})
+ expect(thinkingWire(m,'off',0)).toEqual({reasoning:{enabled:false}})
+ expect(thinkingWire(m,'auto',0)).toEqual({})
+ })
+ it.each(efforts)('sends %s',mode=>expect(thinkingWire(starter,mode,0)).toEqual({reasoning:{effort:mode}}))
+ it('never infers from name',()=>expect(thinkingWire(routerModel({id:'thinking-deepseek-r1'}),'high',0)).toEqual({}))
+})
+describe('Ollama',()=>{
+ it('reads architecture and binary capability',()=>{
+ const m=ollamaModel('q',{model_info:{'general.architecture':'a','b.context_length':5,'a.context_length':8192},parameters:'top_k 40\nnum_ctx 4096',capabilities:['vision','tools','completion','thinking'],thinking:{values:[false,true],default:false}})
+ expect(m).toMatchObject({contextLength:8192,defaultContext:4096,supportsVision:true,defaultThinking:false,thinkingControl:'binary'})
+ expect(modes(m)).toEqual(['auto','off','on'])
+ expect(thinkingWire(m,'on',0)).toEqual({think:true})
+ expect(thinkingWire(m,'off',0)).toEqual({think:false})
+ expect(thinkingWire(m,'auto',0)).toEqual({})
+ expect(overrideModel(m,{contextLength:9000}).contextLength).toBe(8192)
+ })
+ it('respects exact tier list and native options',()=>{
+ const m=ollamaModel('o',{parameters:{num_ctx:4096},thinking:{values:['low','medium','high','max']}})
+ const s=seed(),c=s.chats[0];c.mode='max';c.context=60000
+ expect(modes(m)).toEqual(['auto','low','medium','high','max'])
+ expect(thinkingWire(m,'off',0)).toEqual({})
+ expect(payload(m,prompt(s,c,m),[])).toMatchObject({think:'max',options:{num_ctx:4096}})
+ expect(ollamaModel('unknown',{}).contextLength).toBeGreaterThan(0)
+ })
+ it('moves trailing system and preserves final assistant',()=>{
+ const msgs=['system','assistant','assistant','system'].map((role,i)=>({role,content:String(i)}))
+ expect(normalizeTrailingAssistants(normalizeSystemPlacement(msgs))).toEqual([{role:'system',content:'0\n\n3'},msgs[2]])
+ expect(resolveInstalledOllamaTag('a',['ab:2','a:Q4_K_M'])).toBe('a:Q4_K_M')
+ expect(resolveInstalledOllamaTag('q:latest',['q'])).toBe('q')
+ })
+})
+describe('UnoRouter',()=>{
+ it('prefers reported values, then slug metadata and registry',()=>{
+ const m=routerModel({id:'Claude-Sonnet-4.5:free'},'UnoRouter',[starter])
+ expect(m).toMatchObject({contextLength:200000,supportsVision:true,supportsThinking:true})
+ const r=routerModel({id:'foo/gpt-4o'},'UnoRouter')
+ expect(r).toMatchObject({contextLength:128000,supportsVision:true,supportsThinking:false})
+ expect(overrideModel(r,{contextLength:4000,supportsVision:false,supportsThinking:true})).toMatchObject({source:'override',contextLength:4000,supportsVision:false,supportsThinking:true})
+ expect(routerModel({id:'gpt-4o',architecture:{input_modalities:['text']},max_context_length:1024,supported_parameters:['reasoning']},'UnoRouter')).toMatchObject({contextLength:1024,supportsVision:false,supportsThinking:true})
+ })
+})
+describe('streaming',()=>{
+ it('keeps all tag splits out of prose',()=>{
+ const raw='hello<think>secret</think>world<think>unfinished'
+ for(let i=0;i<raw.length;i++){
+ const out:Record<string,string>={delta:'',thought_delta:''}
+ const s=new ThinkSplit((k,d)=>out[k]+=d)
+ s.push(raw.slice(0,i));s.push(raw.slice(i));s.push('',true)
+ expect(out).toEqual({delta:'helloworld',thought_delta:'secretunfinished'})
+ }
+ })
+ it('handles fragmented SSE, UTF-8, detail and reasoning fields',async()=>{
+ const deltas=[{reasoning:'a'},{reasoning_content:'b'},{reasoning_details:[{text:'c'},{summary:'d'}]},{content:'<th'},{content:'ink>私</think>Я'}]
+ const bytes=new TextEncoder().encode(deltas.map(delta=>'data: '+JSON.stringify({choices:[{delta}]})+'\r\n\r\n').join('')+'data: [DONE]\n')
+ const out:Record<string,string>={delta:'',thought_delta:''}
+ await consume(new Response(new ReadableStream({start(c){for(const b of bytes)c.enqueue(Uint8Array.of(b));c.close()}})),(k,d)=>out[k]+=d)
+ expect(out).toEqual({delta:'Я',thought_delta:'abcd私'})
+ })
+ it('parses native NDJSON and final token counts',async()=>{
+ const events:any[]=[]
+ await consume(new Response('{"message":{"thinking":"why","content":"hello"}}\n{"prompt_eval_count":17,"done":true}'),(k,v)=>events.push([k,v]))
+ expect(events).toEqual([['thought_delta','why'],['delta','hello'],['usage',{promptTokens:17}]])
+ })
+})
+describe('context',()=>{
+ it('weights scripts',()=>{
+ expect(estimate('a'.repeat(38))).toBeCloseTo(10,0)
+ expect(estimate('я'.repeat(19))).toBeCloseTo(10,0)
+ expect(estimate('文'.repeat(12))).toBeCloseTo(10,0)
+ })
+ it('accounts for lore, trailing instructions, reserve, usage calibration and truncation',()=>{
+ const s=seed(),c=s.chats[0]
+ s.characters[0].original={data:{character_book:{entries:[{keys:['chart'],content:'map lore'}]}}}
+ s.characters[0].post_history_instructions='Keep going.'
+ c.mode='budget';c.budget=400;c.context=4096
+ c.calibration={ratio:1.2,model:modelKey(c),promptTokens:220}
+ c.messages.unshift({id:'long',role:'user',text:'古'.repeat(5000)})
+ const p=prompt(s,c,starter)
+ expect(p.reserve).toBe(2448);expect(p.dropped).toBe(1)
+ expect(p.system+p.history+p.reserve+p.available).toBe(p.window)
+ expect(p.messages[0].content).toContain('map lore')
+ expect(p.messages.at(-1)?.content).toBe('Keep going.')
+ expect(p.system+p.history).toBeGreaterThan(p.raw)
+ })
+ it('explicit no persona wins',()=>{
+ const s=seed(),c=s.chats[0]
+ expect(identity(s,c)?.id).toBe(s.defaultPersona)
+ c.personaNone=true;expect(identity(s,c)).toBeUndefined()
+ expect(prompt(s,c,starter).messages[0].content).not.toContain('wandering cartographer')
+ })
+})
+it('EN and RU keys are identical and populated',()=>{
+ expect(Object.keys(labels.en)).toEqual(Object.keys(labels.ru))
+ for(const lang of Object.values(labels))for(const value of Object.values(lang))expect(value.trim().length).toBeGreaterThan(0)
+})
