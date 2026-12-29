@@ -1,1 +1,50 @@
-{"name":"lorekeeper","version":"2.0.0","private":true,"type":"module","license":"MIT","engines":{"node":">=24.12"},"scripts":{"build":"vite build","build:server":"tsc -p tsconfig.server.json","start":"node build/server/main.js","start:lan":"node build/server/main.js --lan","import:old":"node --experimental-strip-types server/import.ts","test":"vitest run","verify":"node scripts/verify-lorekeeper.mjs","dev":"vite"},"dependencies":{"@fontsource-variable/manrope":"6.0.0","@fontsource-variable/plus-jakarta-sans":"6.0.1","@fontsource-variable/source-serif-4":"6.0.2","@fontsource/jetbrains-mono":"6.0.1","animejs":"5.1.0","dompurify":"3.5.2","express":"5.3.0","highlight.js":"11.13.0","lucide-react":"1.96.0","marked":"18.4.5","react":"19.3.1","react-dom":"19.3.1","sharp":"0.35.6","three":"0.188.0","zod":"4.6.7"},"devDependencies":{"@types/express":"^5.0.6","@types/node":"^26.6.12","@types/react":"^19.3.4","@types/react-dom":"^19.3.0","@types/three":"^0.188.0","camoufox-driver":"npm:playwright-core@1.62.0","playwright":"^1.66.1","prettier":"^3.10.3","typescript":"^6.0.3","vite":"^8.4.6","vitest":"^5.1.2"}}
+{
+  "name": "lorekeeper",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "start": "node build/server/main.js",
+    "start:lan": "node build/server/main.js --lan",
+    "import:old": "node --experimental-strip-types server/import.ts",
+    "test": "vitest run",
+    "verify": "node scripts/verify-lorekeeper.mjs",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "6.0.0",
+    "@fontsource-variable/plus-jakarta-sans": "6.0.1",
+    "@fontsource-variable/source-serif-4": "6.0.2",
+    "@fontsource/jetbrains-mono": "6.0.1",
+    "animejs": "5.1.0",
+    "dompurify": "3.5.2",
+    "express": "5.3.0",
+    "highlight.js": "11.13.0",
+    "lucide-react": "1.96.0",
+    "marked": "18.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.6",
+    "three": "0.188.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "camoufox-driver": "npm:playwright-core@1.63.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

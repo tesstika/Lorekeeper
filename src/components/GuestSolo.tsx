@@ -1,3 +1,5 @@
+import { DiceButton, DiceStage, RollCards } from './Dice'
+import { rollText } from '../domain/dice'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Brain,
@@ -315,6 +317,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     card = catalog?.characters.find((p) => p.id === scene?.characterId)
   const [notice, show] = useState<Key>(),
     [draft, write] = useState(''),
+    [rolling, setRolling] = useState(false),
     [live, setLive] = useState<Message>()
   const [edit, select] = useState(-1),
     [revision, revise] = useState('')
@@ -364,7 +367,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     persist(list.map((s, i) => (i === index ? { ...s, messages } : s)))
   }
   async function generate(messages: Message[]) {
-    if (controller.current || !ready) return
+    if (rolling || controller.current || !ready) return
     show(undefined)
     save(messages)
     select(-1)
@@ -378,9 +381,9 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
       const history = messages
         .slice(-150)
         .reverse()
-        .map(({ role, text, images }) => ({
+        .map(({ role, text, images, rolls }) => ({
           role,
-          text,
+          text: [text, ...(rolls ?? []).map(rollText)].filter(Boolean).join('\n'),
           images: images?.filter((src) => ++count <= 12 && (bytes += src.length) <= 5500000)
         }))
         .reverse()
@@ -389,6 +392,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
         { ...scene, messages: history },
         (event, data) => {
           if (event === 'thought_delta') answer.thought = (answer.thought ?? '') + data
+          if (event === 'roll') answer.rolls = [...(answer.rolls ?? []), data]
           if (event === 'delta') answer.text += data
           if (event === 'meta') answer.reasoningHidden = true
           setLive({ ...answer })
@@ -398,7 +402,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     } catch (e) {
       if (!ac.signal.aborted) error(e)
     } finally {
-      if (answer.text || answer.thought) save([...messages, answer])
+      if (answer.text || answer.thought || answer.rolls?.length) save([...messages, answer])
       setLive(undefined)
       controller.current = null
     }
@@ -487,149 +491,162 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
   return (
     <div className={'roomWrap soloRoom ' + (right ? 'right' : '')}>
       <main className="reading guestSolo">
-        <header>
-          <Portrait person={card} />
-          <div className="headline">
-            <h2>{card.name}</h2>
-            <div className="metadata">
-              <span>{scene.model}</span>
-              <small>{t(scene.thinkingMode)}</small>
+        <DiceStage scene={String(index)} rolls={scene.messages.flatMap((m) => m.rolls ?? [])} t={t}>
+          <header>
+            <Portrait person={card} />
+            <div className="headline">
+              <h2>{card.name}</h2>
+              <div className="metadata">
+                <span>{scene.model}</span>
+                <small>{t(scene.thinkingMode)}</small>
+              </div>
             </div>
-          </div>
-          <button disabled={!!live || pictures.busy} onClick={() => change(-1)}>
-            <Plus />
-            {t('newSolo')}
-          </button>
-          {exit}
-          {language}
-          <Icon title={t('inspector')} aria-expanded={right} onClick={() => toggle(!right)}>
-            <SlidersHorizontal />
-          </Icon>
-        </header>
-        <div className="scroll" ref={scroll}>
-          <div className="timeline">
-            <div className="chapter">✦　{t('soloRP')}　✦</div>
-            {lines.map((m, i) => {
-              const ai = m.role === 'assistant'
-              return (
-                <article className={m.role + (m === live ? ' live' : '')} key={i}>
-                  <Portrait person={ai ? card : scene.persona} />
-                  <div className="body">
-                    <div className="byline">
-                      <b>{ai ? card.name : scene.name}</b>
-                      {ai && (
-                        <small>
-                          {t('ai')} · {scene.model.split('/').pop()}
-                        </small>
+            <button disabled={!!live || rolling || pictures.busy} onClick={() => change(-1)}>
+              <Plus />
+              {t('newSolo')}
+            </button>
+            {exit}
+            {language}
+            <Icon title={t('inspector')} aria-expanded={right} onClick={() => toggle(!right)}>
+              <SlidersHorizontal />
+            </Icon>
+          </header>
+          <div className="scroll" ref={scroll}>
+            <div className="timeline">
+              <div className="chapter">✦　{t('soloRP')}　✦</div>
+              {lines.map((m, i) => {
+                const ai = m.role === 'assistant'
+                return (
+                  <article className={m.role + (m === live ? ' live' : '')} key={i}>
+                    <Portrait person={ai ? card : scene.persona} />
+                    <div className="body">
+                      <div className="byline">
+                        <b>{ai ? card.name : scene.name}</b>
+                        {ai && (
+                          <small>
+                            {t('ai')} · {scene.model.split('/').pop()}
+                          </small>
+                        )}
+                        {!live && (
+                          <div className="actions">
+                            <Icon
+                              title={t('editTurn')}
+                              onClick={() => {
+                                select(i)
+                                revise(m.text)
+                              }}
+                            >
+                              <Edit3 />
+                            </Icon>
+                          </div>
+                        )}
+                      </div>
+                      <Pictures images={m.images} t={t} />
+                      {m.reasoningHidden && <small>{t('reasoningHidden')}</small>}
+                      {m.thought && (
+                        <details className="groupVeil">
+                          <summary>✧　{t('veil')}</summary>
+                          <p>{m.thought}</p>
+                        </details>
                       )}
-                      {!live && (
-                        <div className="actions">
-                          <Icon
-                            title={t('editTurn')}
-                            onClick={() => {
-                              select(i)
-                              revise(m.text)
-                            }}
-                          >
-                            <Edit3 />
-                          </Icon>
-                        </div>
+                      {m !== live && <RollCards rolls={m.rolls} t={t} />}
+                      {edit !== i ? (
+                        <Prose text={m.text || (m.rolls?.length ? '' : '…')} />
+                      ) : (
+                        <>
+                          <textarea
+                            value={revision}
+                            maxLength={16000}
+                            onChange={(e) => revise(e.target.value)}
+                            rows={4}
+                          />
+                          <div className="soloActions">
+                            <button onClick={() => select(-1)}>{t('cancel')}</button>
+                            <button
+                              disabled={!revision.trim()}
+                              onClick={() => {
+                                save(scene.messages.map((x, j) => (i === j ? { ...m, text: revision } : x)))
+                                select(-1)
+                              }}
+                            >
+                              {t('save')}
+                            </button>
+                            {!ai && (
+                              <button
+                                className="primary"
+                                disabled={!revision.trim()}
+                                onClick={() => generate([...scene.messages.slice(0, i), { ...m, text: revision }])}
+                              >
+                                {t('saveAndRegen')}
+                              </button>
+                            )}
+                          </div>
+                        </>
                       )}
                     </div>
-                    <Pictures images={m.images} t={t} />
-                    {m.reasoningHidden && <small>{t('reasoningHidden')}</small>}
-                    {m.thought && (
-                      <details className="groupVeil">
-                        <summary>✧　{t('veil')}</summary>
-                        <p>{m.thought}</p>
-                      </details>
-                    )}
-                    {edit !== i ? (
-                      <Prose text={m.text || '…'} />
-                    ) : (
-                      <>
-                        <textarea
-                          value={revision}
-                          maxLength={16000}
-                          onChange={(e) => revise(e.target.value)}
-                          rows={4}
-                        />
-                        <div className="soloActions">
-                          <button onClick={() => select(-1)}>{t('cancel')}</button>
-                          <button
-                            disabled={!revision.trim()}
-                            onClick={() => {
-                              save(scene.messages.map((x, j) => (i === j ? { ...m, text: revision } : x)))
-                              select(-1)
-                            }}
-                          >
-                            {t('save')}
-                          </button>
-                          {!ai && (
-                            <button
-                              className="primary"
-                              disabled={!revision.trim()}
-                              onClick={() => generate([...scene.messages.slice(0, i), { ...m, text: revision }])}
-                            >
-                              {t('saveAndRegen')}
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        </div>
-        <div className="ground">
-          {notice && (
-            <p className="warning" role="alert">
-              {t(notice)}
-            </p>
-          )}
-          <div className="composer">
-            {pictures.preview}
-            <textarea
-              onPaste={pictures.paste}
-              placeholder={t('write')}
-              maxLength={16000}
-              value={draft}
-              onChange={(e) => write(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  submit()
-                }
-              }}
-            />
-            <div className="tools">
-              {pictures.attach}
-              <div inert={!!live}>
-                <Generation quick t={t} catalog={catalog!} settings={scene} update={update} />
-              </div>
-              <small>{t('soloLocal')}</small>
-              <button
-                className="primary"
-                disabled={!live && (!ready || pictures.busy || (!draft.trim() && !pictures.images.length))}
-                onClick={() => (live ? controller.current?.abort() : submit())}
-              >
-                {live ? (
-                  <>
-                    <Square />
-                    {t('stop')}
-                  </>
-                ) : (
-                  <>
-                    {t('send')}
-                    <SendHorizontal />
-                  </>
-                )}
-              </button>
+                  </article>
+                )
+              })}
             </div>
           </div>
-        </div>
+          <div className="ground">
+            {notice && (
+              <p className="warning" role="alert">
+                {t(notice)}
+              </p>
+            )}
+            <div className="composer">
+              {pictures.preview}
+              <textarea
+                onPaste={pictures.paste}
+                placeholder={t('write')}
+                maxLength={16000}
+                value={draft}
+                onChange={(e) => write(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    submit()
+                  }
+                }}
+              />
+              <div className="tools">
+                {pictures.attach}
+                <DiceButton
+                  key={index}
+                  onBusy={setRolling}
+                  t={t}
+                  disabled={!!live}
+                  report={error}
+                  commit={(roll) => save([...scene.messages, { role: 'user', text: '', rolls: [roll] }])}
+                />
+                <div inert={!!live}>
+                  <Generation quick t={t} catalog={catalog!} settings={scene} update={update} />
+                </div>
+                <small>{t('soloLocal')}</small>
+                <button
+                  className="primary"
+                  disabled={
+                    rolling || (!live && (!ready || pictures.busy || (!draft.trim() && !pictures.images.length)))
+                  }
+                  onClick={() => (live ? controller.current?.abort() : submit())}
+                >
+                  {live ? (
+                    <>
+                      <Square />
+                      {t('stop')}
+                    </>
+                  ) : (
+                    <>
+                      {t('send')}
+                      <SendHorizontal />
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </DiceStage>
       </main>
       <div className="side end" inert={!right}>
         <aside className="inspector soloInspector">

@@ -1,3 +1,4 @@
+import {roll,rollSpec} from './dice.ts'
 import {guestRoutes} from './guest.ts'
 import {networkInterfaces} from 'node:os'
 import {randomBytes} from 'node:crypto'
@@ -43,6 +44,10 @@ export function appFor(db:Storage,secret=randomBytes(32).toString('hex')){
  app.use('/api/lobbies',express.json({limit:'96kb'}))
  app.use(express.json({limit:'64mb'}),express.raw({type:'application/octet-stream',limit:'18mb'}))
  const owner=ownerAccess(app,db,secret)
+ app.post('/api/dice/roll',(req,res)=>{
+ if(!owner(req)&&db.snapshot().state.allowGuestSolo===false)return res.status(403).json({error:'invalid'})
+ res.json(roll(rollSpec.parse(req.body)))
+ })
  lobbyRoutes(app,db,owner)
  guestRoutes(app,db)
  app.use(['/api','/media'],(req,res,next)=>{

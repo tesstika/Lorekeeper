@@ -1,4 +1,13 @@
 const pairs={
+ rooms:['Rooms','Комнаты'],mainHall:['Main hall','Общий зал'],addRoom:['Add room','Новая комната'],editRoom:['Edit room','Изменить комнату'],
+ roomName:['Room name','Название комнаты'],atmosphere:['Atmosphere (optional)','Атмосфера (необязательно)'],
+ roomLimit:['This lobby has reached its limit of 12 rooms.','В лобби уже 12 комнат.'],
+ removeRoom:['Delete room','Удалить комнату'],roomWarning:['The room history will be erased and everyone inside will return to the main room.','История комнаты будет удалена, а все её участники вернутся в основную комнату.'],
+ moveAI:['Move AI','Переместить ИИ'],moveSeat:['Move participant','Переместить участника'],
+ resumed:['Scene resumed','Сцена возобновлена'],entered:['{name} entered','В комнате снова {name}'],
+ dice:['Dice','Кости'],roll:['Roll','Бросить'],check:['Check','Проверка'],rollLabel:['Custom check','Своя проверка'],modifier:['Modifier','Модификатор'],
+ success:['Success','Успех'],luck:['Luck','Удача'],perception:['Perception','Внимание'],persuasion:['Persuasion','Убеждение'],
+ criticalSuccess:['Critical success','Критический успех'],criticalFail:['Critical fail','Критический провал'],
  shareProfile:['Everyone in this lobby can see the full persona, including notes.','Образ целиком, включая заметки, виден всем участникам лобби.'],
  deepLore:['Character details','Подробности образа'],minP:['Min P','Min P'],
  samplingPreset:['Sampling preset','Пресет генерации'],newSampling:['New preset','Новый пресет'],editSampling:['Edit preset','Изменить пресет'],

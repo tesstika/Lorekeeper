@@ -111,6 +111,7 @@ export function useController(initial:Snapshot,lobby?:string){
  try{
  await stream('generate',{chat:c.id,regenerate},(event,data)=>{
  if(event==='meta'&&data.kind==='notice'&&data.code==='reasoning_forced_hidden')reply.reasoningHidden=true
+ if(event==='roll')reply.rolls=[...reply.rolls??[],data]
  if(event==='thought_delta')reply.thought=(reply.thought??'')+data
  if(event==='delta'){
  if(!reply.text)reply.seconds=+((performance.now()-start)/1000).toFixed(1)
@@ -121,7 +122,7 @@ export function useController(initial:Snapshot,lobby?:string){
  },ac.signal)
  }catch(e){error(e)}
  finally{
- if(reply.text||reply.thought)update(d=>{
+ if(reply.text||reply.thought||reply.rolls?.length)update(d=>{
  const q=d.chats.find(x=>x.id===c.id)
  if(!q)return
  if(promptTokens)q.calibration={model:modelKey(c),promptTokens,ratio:Math.max(.25,Math.min(4,promptTokens/plan.raw))}

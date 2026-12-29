@@ -2,7 +2,7 @@
 
 ## Start the server
 
-Use Node.js 24.12 or newer. Run `npm ci`, `npm run build`, and `npm run build:server`. For a private local studio, run `npm start` or open `start.bat` on Windows. To accept connections from other devices, run `npm run start:lan`.
+Use Node.js 24.12 or newer. Run `npm ci`, `npm run build`, and `npm run build:server`. Start a private local studio with `npm start`. On Windows, run `.\start.ps1` or double-click `start.cmd`. The launcher installs missing dependencies and builds missing output on the first run. To accept connections from other devices, run `.\start.ps1 -Lan` or `npm run start:lan`.
 
 Open the **private studio link** printed in the terminal. The Windows launcher opens this link automatically. The link authorizes the browser to manage the entire library. Keep it private. The browser removes the fragment and keeps an HttpOnly owner cookie. A new server process issues a fresh sign-in link. Previously authorized browsers retain their session.
 
@@ -24,6 +24,14 @@ Use **Edit lobby** in the inspector to change the title, opening, seat count, co
 At the join gate, only your name is required. Expand **Character details** for personality, voice, backstory and notes. In **Scene cast**, use the pencil beside your seat to edit your persona. Hosts can also edit guest seats. **Everyone in the room and the selected AI provider can see the shared profile, including notes and secrets.** Choosing a Studio persona copies its full profile into the room. Changes stay in that lobby and earlier messages keep their original names.
 
 Room data and completed messages are saved in the studio SQLite database. Presence, typing, queued turns and unfinished responses are temporary. Guests can see shared prose and the thinking veil. Keep private details out of shared prompts.
+
+## Rooms and dice
+
+Each lobby starts in **Main hall**. Choose **Add room** to create up to 12 rooms per lobby. Select a room in the strip below the title or in **Rooms** to move there. The badge counts messages that arrived while you were elsewhere during this visit. Anyone in the lobby can enter a room and read its history. The host can rename rooms, move participants using the menu under their names and delete a non-default room. Deletion erases that room’s history and returns its occupants to the main room.
+
+Each room has its own conversation, typing indicators and speaker queue. The mode applies across the lobby. An AI receives the shared premise, its own card, the current room’s description, occupants and conversation, and the names of other rooms. When the last participant leaves, including AI seats, the next visit starts with a **Scene resumed** divider if the room has history.
+
+Choose the dice icon beside the attachment button to roll in a lobby or solo chat. Select a die, an optional check and a modifier from −20 to +20. The server rolls before the animation starts. On percentile dice, 00 and 0 mean 100. AI replies can request checks too. Reduced motion skips the throw and reveals the card immediately.
 
 ## Share an image
 

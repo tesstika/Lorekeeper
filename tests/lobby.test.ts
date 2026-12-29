@@ -415,12 +415,17 @@ it('keeps loopback guest solo separate from the owner, checks enabled models and
   let body = ''
   vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
     body = String(init.body)
-    return new Response('data: {"choices":[{"delta":{"reasoning":"plan","content":"Good evening"}}]}\n\n')
+    return new Response(
+      'data: {"choices":[{"delta":{"reasoning":"plan","content":"Good evening [[roll:d8 | Luck]]"}}]}\n\n'
+    )
   })
   const generated = await (await request('guest/generate', '', input)).text()
   expect(generated).toMatch(/thought_delta.*plan/)
   expect(generated).toMatch(/delta.*Good evening/)
   expect(generated).toContain('done')
+  expect(generated).toMatch(/"event":"roll".*"die":"d8"/)
+  expect(generated).not.toContain('[[roll:')
+  expect(body).toContain('Never invent the result')
   expect(generated + body).not.toMatch(/secret|private note|host template|The Starless Atlas/)
   expect(body).toContain('Alex')
   expect(db.snapshot().revision).toBe(revision + 1)
@@ -428,6 +433,8 @@ it('keeps loopback guest solo separate from the owner, checks enabled models and
   db.save(state, revision + 1)
   expect((await request('guest/catalog')).status).toBe(403)
   expect((await request('guest/generate', '', input)).status).toBe(403)
+  expect((await request('dice/roll', '', { die: 'd6' })).status).toBe(403)
+  expect((await request('dice/roll', owner, { die: 'd6' })).ok).toBe(true)
   expect((await (await request('guest/status')).json()).enabled).toBe(false)
 })
 it('uses themed dialogs throughout the client', () => {
@@ -825,4 +832,160 @@ it('supports five seats, rotates invitations, and persists the archived transcri
   } finally {
     other.db.close()
   }
+})
+
+it('migrates a pre-room database twice without changing sessions or losing history', async () => {
+  const { db, dir, joinGuest, act, prefix, request } = await boot()
+  const token = session(await joinGuest())
+  await act({ type: 'message', text: 'Before rooms' }, token)
+  db.db.exec(`DROP INDEX room_history;
+   ALTER TABLE lobby_messages DROP COLUMN roomId;
+   ALTER TABLE lobby_messages DROP COLUMN rolls;
+   ALTER TABLE lobby_messages DROP COLUMN systemKind;
+   ALTER TABLE lobby_members DROP COLUMN roomId;
+   DROP TABLE lobby_rooms;`)
+  for (let pass = 0; pass < 2; pass++) {
+    const upgraded = new Storage(dir)
+    upgraded.db.close()
+    const r: Room = await (await request(prefix + 'snapshot', token)).json()
+    expect(r.rooms).toHaveLength(1)
+    expect(r.rooms[0]).toMatchObject({ name: 'Main hall', dormant: false, isDefault: true })
+    expect(r.members.every((p) => p.roomId === r.roomId)).toBe(true)
+    expect(r.messages[0]).toMatchObject({ roomId: r.roomId, text: 'Before rooms', rolls: [] })
+  }
+})
+it('authorizes room CRUD, isolates histories, and resumes only when the last seat left', async () => {
+  const { request, owner, prefix, joinGuest, act, events, db } = await boot()
+  const token = session(await joinGuest())
+  const snap = async (cookie = owner): Promise<Room> => (await request(prefix + 'snapshot', cookie)).json()
+  const { roomId: hall, members } = await snap()
+  const guest = members[3],
+    ai = members[1]
+  const read = await events(token)
+  await act({ type: 'message', text: 'The distant bells' })
+  const create = await request(prefix + 'rooms', token, { name: 'Kitchen' })
+  expect(create.status).toBe(201)
+  const { id } = await create.json()
+  const path = prefix + 'rooms/' + id
+  const move = (room: string, memberId = 'self', cookie = owner) =>
+    request(prefix + 'rooms/' + room + '/move', cookie, { memberId })
+  expect((await read('lobby_updated')).rooms).toHaveLength(2)
+  expect((await request(path, token, { name: 'Old tower' }, {}, 'PATCH')).status).toBe(403)
+  expect((await request(path, owner, { name: 'Galley', description: 'Chilly' }, {}, 'PATCH')).ok).toBe(true)
+  expect((await snap()).rooms[1].name).toBe('Galley')
+  expect((await move(id, ai.id, token)).status).toBe(403)
+  await move(id, 'self', token)
+  expect((await snap(token)).messages).toEqual([])
+  await act({ type: 'message', text: 'Bread' }, token)
+  expect((await snap()).messages.map((m) => m.text)).toEqual(['The distant bells'])
+  await move(id, ai.id)
+  expect((await act({ type: 'speak', id: ai.id })).status).toBe(400)
+  await move(hall, guest.id)
+  expect((await snap()).rooms[1].dormant).toBe(false)
+  await move(hall, ai.id)
+  expect((await snap()).rooms[1].dormant).toBe(true)
+  await move(id)
+  await move(id)
+  const scene = await snap()
+  expect(scene.rooms[1].dormant).toBe(false)
+  expect(scene.messages).toHaveLength(2)
+  expect(scene.messages[1]).toMatchObject({ senderKind: 'system', systemKind: 'scene_resumed', senderName: 'Mira' })
+  expect(db.db.prepare("SELECT count(*) AS n FROM lobby_messages WHERE systemKind='scene_resumed'").get()?.n).toBe(1)
+  await move(id, ai.id)
+  expect((await request(path, token, undefined, {}, 'DELETE')).status).toBe(403)
+  expect((await request(prefix + 'rooms/' + hall, owner, undefined, {}, 'DELETE')).status).toBe(409)
+  expect((await request(path, owner, undefined, {}, 'DELETE')).ok).toBe(true)
+  expect((await snap()).members.every((p) => p.roomId === hall)).toBe(true)
+  expect((await snap()).messages.map((m) => m.text)).toEqual(['The distant bells'])
+})
+it('broadcasts verified rolls and limits group AI context and output to its own room', async () => {
+  const { request, owner, prefix, joinGuest, act, events } = await boot()
+  const token = session(await joinGuest('Hidden visitor'))
+  const host = await events(),
+    guest = await events(token)
+  const initial: Room = await host('snapshot')
+  const { id } = await (await request(prefix + 'rooms', owner, { name: 'Kitchen', description: 'Secret soup' })).json()
+  await request(prefix + 'rooms/' + id + '/move', token, {})
+  await act({ type: 'message', text: 'Private bread' }, token)
+  const result = await (
+    await request(prefix + 'roll', owner, { die: 'd100', modifier: 20, label: 'Luck', value: 987 })
+  ).json()
+  expect(result.value).toBeLessThanOrEqual(100)
+  expect(result.total).toBe(result.value + 20)
+  await host('rooms')
+  expect((await host('message')).messages[0].rolls).toEqual([result])
+  await guest('message')
+  expect(JSON.stringify(await guest('rooms'))).not.toContain(result.id)
+  let prompt = ''
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    prompt = String(options.body)
+    return new Response(
+      'data: {"choices":[{"delta":{"content":"Ready [[ro"}}]}\n\ndata: {"choices":[{"delta":{"content":"ll:d20-3 | Luck]]"}}]}\n\n'
+    )
+  })
+  await act({ type: 'speak', id: initial.members[1].id })
+  const final = await host('done')
+  expect(prompt).toContain('Current room: Main hall')
+  expect(prompt).toContain('Kitchen')
+  expect(prompt).not.toMatch(/Secret soup|Hidden visitor|Private bread/)
+  expect(final.messages[1].text).toBe('Ready ')
+  expect(final.messages[1].rolls[0]).toMatchObject({ die: 'd20', modifier: -3, label: 'Luck' })
+  expect(JSON.stringify(await guest('rooms'))).not.toMatch(/Ready|Luck|\[\[roll/)
+  const reconnected = await events()
+  expect((await reconnected('snapshot')).messages).toEqual(final.messages)
+})
+
+it('runs concurrent room directors and only stops the current room', async () => {
+  const { request, owner, prefix, joinGuest, act, events } = await boot()
+  const token = session(await joinGuest())
+  const read = await events()
+  const start: Room = await read('snapshot')
+  const [, first, second] = start.members
+  const { id } = await (await request(prefix + 'rooms', owner, { name: 'West stair' })).json()
+  const move = (roomId: string, memberId = 'self') => request(prefix + 'rooms/' + roomId + '/move', owner, { memberId })
+  await move(id, second.id)
+  const calls: AbortSignal[] = []
+  let finish!: () => void
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    calls.push(init.signal!)
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"message":{"content":"voice ' + calls.length + '"}}\n'))
+          if (calls.length === 1) finish = () => controller.close()
+          init.signal!.addEventListener('abort', () => controller.error(init.signal!.reason))
+        }
+      })
+    )
+  })
+  await act({ type: 'speak', id: first.id })
+  expect(await read('delta')).toBe('voice 1')
+  expect((await move(id, first.id)).status).toBe(409)
+  await move(id)
+  await act({ type: 'typing', active: true }, token)
+  expect((await read('typing')).typing).toEqual([])
+  expect((await act({ type: 'message', roomId: start.roomId, text: 'stale draft' })).status).toBe(409)
+  expect((await act({ type: 'speak', id: second.id })).status).toBe(200)
+  expect(await read('delta')).toBe('voice 2')
+  await act({ type: 'stop' })
+  expect((await read('done')).messages).toEqual([])
+  expect(calls.map((s) => s.aborted)).toEqual([false, true])
+  await move(start.roomId)
+  finish()
+  expect((await read('done')).messages[0].text).toBe('voice 1')
+})
+it('enforces a twelve-room limit, rejects cross-lobby moves and preserves membership on edits', async () => {
+  const { request, owner, prefix, create, joinGuest, patch } = await boot()
+  const other = await create(),
+    token = session(await joinGuest())
+  const snapshot = async (): Promise<Room> => (await request(prefix + 'snapshot', owner)).json()
+  expect((await request(prefix + 'rooms', '', { name: 'No seat' })).status).toBe(403)
+  for (let i = 1; i < 12; i++) expect((await request(prefix + 'rooms', token, { name: 'R' + i })).status).toBe(201)
+  expect((await request(prefix + 'rooms', token, { name: 'Spillover' })).status).toBe(409)
+  const { members, rooms } = await snapshot()
+  const path = 'rooms/' + rooms[1].id + '/move'
+  expect((await request('lobbies/' + other + '/' + path, owner, {})).status).toBe(404)
+  await request(prefix + path, owner, { memberId: members[1].id })
+  expect((await patch({ aiMembers: [{ id: members[1].id }, { id: members[2].id }] })).ok).toBe(true)
+  expect((await snapshot()).members[1].roomId).toBe(rooms[1].id)
 })

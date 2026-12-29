@@ -63,7 +63,34 @@ export class Storage {
  if(!this.db.prepare('PRAGMA table_info(lobby_messages)').all().some(c=>c.name==='images'))this.db.exec("ALTER TABLE lobby_messages ADD COLUMN images TEXT DEFAULT '[]'")
  const memberColumns=new Set(this.db.prepare('PRAGMA table_info(lobby_members)').all().map(c=>c.name))
  for(const field of loreFields)if(!memberColumns.has(field))this.db.exec(`ALTER TABLE lobby_members ADD COLUMN ${field} TEXT NOT NULL DEFAULT ''`)
+ this.migrateRooms()
  if(!this.db.prepare('select 1 from records limit 1').get())this.put('studio',seed())
+ }
+ private migrateRooms(){
+  this.db.exec('BEGIN IMMEDIATE')
+  try {
+   this.db.exec(`
+    CREATE TABLE IF NOT EXISTS lobby_rooms(
+     id TEXT PRIMARY KEY, lobbyId TEXT NOT NULL REFERENCES lobbies(id) ON DELETE CASCADE,
+     name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', isDefault INTEGER NOT NULL DEFAULT 0,
+     dormant INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS default_room ON lobby_rooms(lobbyId) WHERE isDefault=1;
+    INSERT INTO lobby_rooms(id,lobbyId,name,isDefault,dormant,createdAt,updatedAt)
+     SELECT lower(hex(randomblob(16))),id,'Main hall',1,0,createdAt,updatedAt FROM lobbies l
+     WHERE NOT EXISTS(SELECT 1 FROM lobby_rooms WHERE lobbyId=l.id AND isDefault=1);
+   `)
+   for (const table of ['lobby_members','lobby_messages']) {
+    const cols=new Set(this.db.prepare('PRAGMA table_info('+table+')').all().map(c=>c.name))
+    if(!cols.has('roomId'))this.db.exec('ALTER TABLE '+table+' ADD COLUMN roomId TEXT REFERENCES lobby_rooms(id)')
+    this.db.exec(`UPDATE ${table} SET roomId=(SELECT id FROM lobby_rooms WHERE lobbyId=${table}.lobbyId AND isDefault=1) WHERE roomId IS NULL`)
+    if(table==='lobby_messages'){
+     if(!cols.has('systemKind'))this.db.exec('ALTER TABLE lobby_messages ADD COLUMN systemKind TEXT')
+     if(!cols.has('rolls'))this.db.exec("ALTER TABLE lobby_messages ADD COLUMN rolls TEXT NOT NULL DEFAULT '[]'")
+    }
+   }
+   this.db.exec('CREATE INDEX IF NOT EXISTS room_history ON lobby_messages(roomId,createdAt); COMMIT')
+  }catch(e){this.db.exec('ROLLBACK');throw e}
  }
  ownerSession(){return createHmac('sha256',this.master).update('studio-owner-v1').digest('hex')}
  get(k:string){const row=this.db.prepare('SELECT v FROM records WHERE k=?').get(k);return row?JSON.parse(String(row.v)):undefined}

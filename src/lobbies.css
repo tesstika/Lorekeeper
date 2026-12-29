@@ -229,3 +229,34 @@
  .groupReading .groupPremise{padding-bottom:12px}
  .groupCast .groupSeat{padding:9px 4px}
 }
+
+.roomStrip,.roomRow,.roomTab small,.sceneResumed{display:flex;align-items:center}
+.roomStrip{gap:8px;padding:8px clamp(15px,2.4vw,42px);overflow-x:auto;border-bottom:1px solid var(--line);background:var(--header);flex:none;scrollbar-width:thin}
+.roomStrip .roomRow,.roomStrip .addRoom{flex:none;max-width:70%}
+.roomStrip .addRoom{white-space:nowrap}
+.roomTab,.addRoom{background:transparent;color:var(--dim);border-color:transparent;font-size:12px;padding:6px 10px;gap:9px}
+.roomTab[aria-pressed=true]{color:var(--accent);background:var(--accent-tint);border-color:var(--accent-border)}
+.roomTab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roomTab small{gap:4px;font:11px var(--mono);color:inherit}
+.roomTab svg,.addRoom svg,.roomRow .icon svg{width:14px;height:14px}
+.roomList .roomRow{margin-top:4px;gap:4px}
+.roomList .roomTab{flex:1;min-width:0;justify-content:space-between}
+.roomList .roomTab span{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.roomList .roomTab small{margin-left:auto}
+.roomList .addRoom{margin-top:5px;color:var(--accent)}
+.roomRow .icon{color:var(--dim)}
+.roomRow .unread{background:var(--accent);color:var(--void);padding:1px 5px;font:11px var(--mono)}
+.seatText .compact,.seatText .location{width:100%;font-size:11px;display:flex;color:var(--accent);padding:1px 0;justify-content:flex-start}
+.seatText .compact svg{flex:none}
+.roomAtmosphere{color:var(--paper);font:italic 16px/1.5 var(--serif);text-align:center;margin:15px auto;overflow-wrap:anywhere}
+.sceneResumed{color:var(--secondary);font:500 16px/1.4 var(--serif);padding:18px 0;gap:10px;text-align:center;overflow-wrap:anywhere}
+.sceneResumed:before,.sceneResumed:after{content:'';flex:1;min-width:12px;border-block:1px solid var(--secondary);opacity:.55;height:4px}
+.roomEditor.modal{max-width:460px}
+.roomEditor label{display:grid;gap:6px;margin-bottom:12px;color:var(--paper)}
+.roomEditor textarea{resize:vertical}
+.roomEditor footer .icon{margin-right:auto;color:var(--rose)}
+@media(max-width:600px){
+ .roomStrip{gap:4px;padding:6px 10px}
+ .roomStrip button{font-size:11px;padding:7px 6px;gap:5px}
+ .sceneResumed{font-size:14px;gap:6px}
+}

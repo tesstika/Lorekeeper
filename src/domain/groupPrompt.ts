@@ -1,9 +1,11 @@
+import type { DiceRoll } from './dice.ts'
 import type { Mode, Model, Provider } from './capabilities.ts'
-import type { Character, Chat, State, Person } from './state.ts'
+import type { Character, Chat, State, Person, LobbyRoom } from './state.ts'
 import { personaBlock, planContext } from './context.ts'
 
-export type Seat = Partial<Pick<Person,'description'|'personality'|'speechStyle'|'backstory'|'notes'>> & {
+export type Seat = Partial<Pick<Person, 'description' | 'personality' | 'speechStyle' | 'backstory' | 'notes'>> & {
   id: string
+  roomId?: string
   kind: 'human' | 'ai'
   role: 'host' | 'guest' | 'ai'
   name: string
@@ -20,6 +22,9 @@ export type Seat = Partial<Pick<Person,'description'|'personality'|'speechStyle'
 }
 export type GroupMessage = {
   id: string
+  roomId?: string
+  systemKind?: 'scene_resumed'
+  rolls?: DiceRoll[]
   memberId: string
   images?: string[]
   senderName: string
@@ -34,7 +39,7 @@ export type GroupMessage = {
 }
 export type Lobby = {
   temperature?: number
-  cover?: string|null
+  cover?: string | null
   id: string
   code: string
   title: string
@@ -47,6 +52,8 @@ export type Lobby = {
   hostMemberId: string
 }
 export type Room = Lobby & {
+  roomId: string
+  rooms: LobbyRoom[]
   members: Seat[]
   messages: GroupMessage[]
   online: string[]
@@ -58,18 +65,28 @@ export function groupPrompt(
   s: State,
   chat: Chat,
   m: Model,
-  room: Pick<Room, 'scenario' | 'members' | 'messages'>,
+  room: Pick<Room, 'scenario' | 'members' | 'messages'> & { rooms?: LobbyRoom[] },
   actor: Seat,
   card: Character
 ) {
-  const others = room.members.filter((p) => p.id !== actor.id).map((p) => p.name)
-  const cast = room.members.map((p) => {
+  const current = room.rooms?.find((r) => r.id === actor.roomId)
+  const elsewhere = room.rooms?.filter((r) => r.id !== actor.roomId).map((r) => r.name)
+  const present = room.members.filter((p) => p.roomId === actor.roomId)
+  const history = room.messages.filter((m) => m.roomId === actor.roomId)
+  const others = present.filter((p) => p.id !== actor.id).map((p) => p.name)
+  const cast = present.map((p) => {
     const identity = [p.name, p.role, p.title, p.pronouns, p.appearance, p.note].filter(Boolean).join(' · ')
     if (p.kind !== 'human') return identity
-    const details = personaBlock({ ...p, title: '', pronouns: '', appearance: '', description: p.description ? 'Description: ' + p.description : '' })
+    const details = personaBlock({
+      ...p,
+      title: '',
+      pronouns: '',
+      appearance: '',
+      description: p.description ? 'Description: ' + p.description : ''
+    })
     return details ? identity + '\n  ' + details.replaceAll('\n', '\n  ') : identity
   })
-  const recent = room.messages
+  const recent = history
     .slice(-8)
     .map((x) => x.text)
     .join('\n')
@@ -104,9 +121,11 @@ export function groupPrompt(
     .filter(Boolean)
     .join('\n')
     .replaceAll('{{char}}', actor.name)
-    .replaceAll('{{user}}', room.messages.at(-1)?.senderName || others[0])
+    .replaceAll('{{user}}', history.at(-1)?.senderName || others[0] || 'the narrator')
   const content = [
     'Shared world\n' + (room.scenario || 'Improvise from the current scene.'),
+    current && 'Current room: ' + current.name + '\n' + current.description,
+    elsewhere?.length && 'Other rooms (out of sight and earshot): ' + elsewhere.join(', '),
     'Active scene cast\n' + cast.join('\n'),
     'Character card\n' + character,
     'Identity lock\nYou are exclusively ' +
@@ -116,12 +135,18 @@ export function groupPrompt(
       "'s actions and dialogue. Never speak or act for other participants (" +
       others.join(', ') +
       '). Address the current speaker naturally. Omit the speaker prefix.'
-  ].join('\n\n')
-  const messages: Chat["messages"] = room.messages.map((x) => ({
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const messages: Chat['messages'] = history.map((x) => ({
     id: x.id,
     role: x.memberId === actor.id ? ('assistant' as const) : ('user' as const),
     images: x.images,
-    text: '[' + x.senderName + ']: ' + x.text
+    rolls: x.rolls,
+    text:
+      x.systemKind === 'scene_resumed'
+        ? '[Scene resumed: ' + x.senderName + ' entered]'
+        : '[' + x.senderName + ']: ' + x.text
   }))
   if (messages.at(-1)?.role !== 'user')
     messages.push({ id: 'cue', role: 'user', text: 'Continue the scene as ' + actor.name + '.' })

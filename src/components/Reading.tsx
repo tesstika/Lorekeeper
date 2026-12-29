@@ -1,3 +1,4 @@
+import {DiceButton,DiceStage,RollCards} from './Dice'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {ChevronDown,ChevronLeft,ChevronRight,Copy,Edit3,RefreshCw,Trash2,ImagePlus,SendHorizontal,Square,Brain,Eye,PanelRight,PanelLeft,FileText,X,Sparkles,Download} from 'lucide-react'
 import {Prose} from './Prose'
@@ -5,7 +6,7 @@ import {useStudio} from '../studio'
 import {api} from '../api'
 import {hasMoondream,useMoondream} from './Moondream'
 import {estimate} from '../domain/context'
-import {identity,version,type Version,type Turn} from '../domain/state'
+import {createId,identity,version,type Version,type Turn} from '../domain/state'
 import {Icon,Modal,Confirm,Portrait} from './Controls'
 import {abbreviated,Preview,ModeSelect} from './Inspector'
 import {entrance,trace,fold} from '../motion/choreography'
@@ -87,12 +88,12 @@ function Message({turn,live=false}:{turn:Turn;live?:boolean}){
  </div>}</div>
  {v.reasoningHidden?<small className="reasoningHint" role="status">{t('reasoningHidden')}</small>:
  (v.thought||live&&!v.text)&&<Veil value={v} live={live&&!v.text}/>}
- <Prose text={v.text}/><Images images={turn.images}/>
+ <Prose text={v.text}/>{!live&&<RollCards rolls={v.rolls} t={t}/>}<Images images={turn.images}/>
  {n>1&&<div className="variants"><Icon title={t('previous')} onClick={()=>select(index-1)}><ChevronLeft/></Icon>{index+1} / {n}<Icon title={t('next')} onClick={()=>select(index+1)}><ChevronRight/></Icon></div>}
  </div></article>
 }
 function Composer(){
- const {t,s,c,model,snapshot,show,send,stop,pending,error}=useStudio()
+ const {t,s,c,model,snapshot,show,send,stop,pending,error,update}=useStudio()
  const [text,set]=useState(''),[images,setImages]=useState<string[]>([]),[loading,wait]=useState(false)
  const input=useRef<HTMLInputElement>(null),area=useRef<HTMLTextAreaElement>(null)
  useLayoutEffect(()=>{const el=area.current!;el.style.height='auto';el.style.height=Math.min(el.scrollHeight,160)+'px'},[text])
@@ -118,6 +119,7 @@ function Composer(){
  <textarea ref={area} rows={1} placeholder={t('write')} value={text} onChange={e=>set(e.target.value)} onPaste={e=>{if(e.clipboardData.files.length)void upload([...e.clipboardData.files])}} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!e.shiftKey&&(!s.ctrl||e.ctrlKey||e.metaKey)){e.preventDefault();submit()}}}/>
  <div className="tools"><input type="file" accept="image/*" hidden multiple ref={input} onChange={e=>{void upload([...e.target.files??[]]);e.target.value=''}}/>
  <Icon title={t('attach')} onClick={()=>input.current?.click()}><ImagePlus/></Icon>
+ <DiceButton t={t} disabled={!!pending} report={error} commit={roll=>update(d=>d.chats.find(q=>q.id===c.id)?.messages.push({role:'user',text:'',id:createId(),rolls:[roll]}))}/>
  <div className="quick">{model.supportsThinking&&<Brain/>}<ModeSelect compact/></div>
  <kbd className="hint">{loading?t('loading'):(s.ctrl?'Ctrl + Enter':'Enter')+' ↵'}</kbd>
  <button className="primary" disabled={!pending&&(!model.id||loading||(!text.trim()&&!images.length))} onClick={pending?stop:submit}>{pending?<><Square/>{t('stop')}</>:<>{t('send')}<SendHorizontal/></>}</button></div>
@@ -144,7 +146,7 @@ export function Reading(){
  void document.fonts?.ready.then(sync)
  return ()=>ro.disconnect()
  },[c.id])
- return <main className="reading"><header>
+ return <main className="reading"><DiceStage scene={c.id} rolls={c.messages.flatMap(m=>version(m).rolls??[])} t={t}><header>
  {!left&&<Icon title={t('navigation')} onClick={()=>setLeft(true)}><PanelLeft/></Icon>}
  <Portrait person={char}/><div className="headline"><h2>{char?.name}</h2><div className="metadata"><span>{model.id.split('/').pop()||t('select')}</span><small>{abbreviated(model.contextLength)}</small>{model.supportsThinking&&<small><Brain/>{t('thinking')}</small>}{model.supportsVision&&<small><Eye/>{t('vision')}</small>}</div></div>
  <Icon data-action="preview" title={t('preview')} onClick={()=>show(<Preview/>)}><FileText/></Icon>
@@ -158,5 +160,5 @@ export function Reading(){
  <div className="timeline" ref={timeline}><div className="chapter"><span>✦</span>{c.title}<span>✦</span></div>
  {c.messages.map(m=>active?.regenerate===m.id?<Message key="regen" live turn={{...active.reply,id:'pending',role:'assistant'}}/>:<Message key={m.id} turn={m}/>)}
  {active&&!active.regenerate&&<Message live turn={{...active.reply,id:'pending',role:'assistant'}}/>}
- </div></div><Composer key={c.id}/></main>
+ </div></div><Composer key={c.id}/></DiceStage></main>
 }

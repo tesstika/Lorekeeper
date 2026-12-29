@@ -1,3 +1,4 @@
+import {rollInstruction,rollText} from './dice.ts'
 import {defaults,identity,modelKey,version,type State,type Chat,type Person,type Character} from './state.ts'
 import {modes,type Model} from './capabilities.ts'
 export function estimate(text:string){
@@ -39,6 +40,7 @@ export function buildPrompt(s:State,c:Chat,m:Model){
  return planContext(s,c,m,first,tail,expand)
 }
 export function planContext(s:State,c:Chat,m:Model,first:Message,tail:Message[],expand:(v:string)=>string){
+ first={...first,content:first.content+"\n\n"+rollInstruction}
  const sample={...defaults,...s.presets.find(p=>p.id===c.preset)}
  sample.temperature=c.temperature??sample.temperature
  sample.maxTokens=Math.min(c.maxTokens??sample.maxTokens,m.maxCompletion??Infinity)
@@ -53,7 +55,7 @@ export function planContext(s:State,c:Chat,m:Model,first:Message,tail:Message[],
  const included:Message[]=[]
  let historyRaw=0
  for(const turn of c.messages.slice().reverse()){
- const msg={role:turn.role,content:expand(version(turn).text),images:turn.images}
+ const msg={role:turn.role,content:[expand(version(turn).text),...(version(turn).rolls??[]).map(rollText)].filter(Boolean).join('\n'),images:turn.images}
  const next=historyRaw+cost(msg)
  if(system+Math.ceil(next*ratio)+reserve>window)break
  included.unshift(msg);historyRaw=next

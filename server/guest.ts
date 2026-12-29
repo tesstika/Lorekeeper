@@ -180,7 +180,7 @@ export function guestRoutes(app: Express, db: Storage) {
         chat,
         ac.signal,
         (type, data) => {
-          if (type === 'delta' || type === 'thought_delta' || type === 'meta') emit(type, data)
+          if (type === 'roll' || type === 'delta' || type === 'thought_delta' || type === 'meta') emit(type, data)
         },
         (s, c, m) => {
           // Guest prose is literal. Only resolve speaker names, never expand a submitted template recursively.

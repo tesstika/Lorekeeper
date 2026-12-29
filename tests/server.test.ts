@@ -342,3 +342,26 @@ it('exposes local models even if Ollama version lookup fails',async()=>{
  expect(await response.json()).toMatchObject({models:[{id:'writer:latest',supportsThinking:true}]})
  expect(db.catalog().Ollama[0].id).toBe('writer:latest')
 })
+
+it('rolls solo and guest dice on the server and rejects invalid modifiers or dice',async()=>{
+ const {send,url}=await boot()
+ for(const body of [{die:'d100',modifier:21},{die:'d7'},{die:'d20',modifier:1.5}])expect((await send('dice/roll',body)).status).toBe(400)
+ const response=await fetch(url+'dice/roll',{method:'POST',headers:{'X-Lorekeeper':'1','Content-Type':'application/json'},body:JSON.stringify({die:'d6',value:100,modifier:-3})})
+ const result=await response.json()
+ expect(result.value).toBeLessThanOrEqual(6)
+ expect(result.total).toBe(result.value-3)
+})
+it('converts an upstream check to a verified solo stream event without leaking syntax',async()=>{
+ const {send,db}=await boot()
+ db.setKey('OpenRouter','test-key')
+ const original=globalThis.fetch
+ vi.stubGlobal('fetch',async(input:string,init:RequestInit)=>{
+  if(!input.startsWith('https://openrouter.ai/'))return original(input,init)
+  expect(String(init.body)).toContain('Never invent the result')
+  return new Response('data: {"choices":[{"delta":{"content":"Reach. [[roll:d100+5 | Perception]]"}}]}\n\n')
+ })
+ const data=await (await send('generate',{chat:'atlas',revision:0})).text()
+ expect(data).toContain('"event":"roll"')
+ expect(data).toContain('"modifier":5')
+ expect(data).not.toContain('[[roll')
+})

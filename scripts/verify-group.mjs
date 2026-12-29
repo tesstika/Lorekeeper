@@ -25,6 +25,17 @@ export async function ambientTimers(page, name) {
   assert.fail('Expected four ambient timers to settle, last count ' + previous)
 }
 
+async function rollDie(page, die) {
+  await page.locator('.diceButton').click()
+  await page.locator('.dieTypes [data-die=' + die + ']').click()
+  await page
+    .locator('.checkTypes button')
+    .nth(die === 'd20' ? 1 : 2)
+    .click()
+  await page.locator('[data-action=roll]').click()
+  await page.locator('.diceTray').waitFor({ state: 'detached' })
+}
+
 export async function verifyGroup(browser, name, out, verifyDrawer) {
   const dir = mkdtempSync(join(tmpdir(), 'lk-group-')),
     db = new Storage(dir)
@@ -52,6 +63,20 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
       if (p === guest && u.pathname.startsWith('/api/')) guestPaths.push(u.pathname)
     })
     await p.addInitScript(() => {
+      new MutationObserver((changes) => {
+        for (const change of changes) {
+          const c = change.target
+          if (c instanceof HTMLCanvasElement && c.dataset.settled) {
+            window.lastRoll = {
+              frames: +c.dataset.frames,
+              elapsed: +c.dataset.elapsed,
+              dpr: c.width / c.clientWidth,
+              settled: c.dataset.settled,
+              adapter: c.dataset.adapter
+            }
+          }
+        }
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-elapsed'] })
       window.frameRequests = 0
       const raf = window.requestAnimationFrame.bind(window)
       window.requestAnimationFrame = (cb) => {
@@ -61,7 +86,8 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
     })
   }
   db.setKey('OpenRouter', 'test-key')
-  let finish
+  let finish,
+    requestRoll = false
   globalThis.fetch = async (input, init) => {
     if (input.endsWith('/tags')) return Response.json({ models: [] })
     if (input.endsWith('/version')) return Response.json({ version: 'test' })
@@ -79,6 +105,10 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
                 content:
                   ' Silver pools along the fold of the map.*\n\n> “Then we have until moonrise to find the last bridge.”'
               })
+              if (requestRoll) {
+                emit({ content: ' [[ro' })
+                emit({ content: 'll:d20+2 | Perception]]' })
+              }
               controller.close()
             }
           }
@@ -291,6 +321,95 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
     await host.setViewportSize(desktop)
     await wait(550)
     await lang('en')
+    await click('.roomStrip .addRoom')
+    await host.locator('.roomEditor input').fill('Kitchen')
+    await host.locator('.roomEditor textarea').fill('Salt on the windows. A kettle sings softly on the stove.')
+    await click('.roomEditor .primary')
+    async function enter(page, title) {
+      const tab = page.locator('.roomStrip .roomTab').filter({ hasText: title })
+      await tab.click()
+      await page.locator('.roomStrip [aria-pressed=true]').filter({ hasText: title }).waitFor()
+    }
+    await enter(guest, 'Kitchen')
+    assert.equal(await guest.locator('article').count(), 0)
+    await guest.locator('.composer textarea').fill('I leave the brass key beside the kettle.')
+    await guest.locator('.tools .primary').click()
+    await guest
+      .locator('article')
+      .filter({ hasText: /brass key/ })
+      .waitFor()
+    await host.waitForSelector('.roomStrip .unread')
+    assert.doesNotMatch(await host.locator('.timeline').innerText(), /brass key/)
+    await enter(guest, 'Main hall')
+    await enter(host, 'Kitchen')
+    await host.waitForSelector('.sceneResumed')
+    await host.locator('.composer textarea').fill('Steam curls around the key. “Someone was here before us.”')
+    await click('.tools .primary')
+    await enter(guest, 'Kitchen')
+    await guest.waitForSelector('.sceneResumed')
+    await click('[data-seat="Seren Vale"] .choice')
+    await host.getByRole('option', { name: 'Kitchen' }).click()
+    await host.waitForSelector('[data-seat="Seren Vale"] .cue')
+    await host.mouse.move(2, 2)
+    await host.locator('.roomList').scrollIntoViewIfNeeded()
+    await check(host, 'rooms', 'lobby-rooms-divider-1440')
+    await lang('ru')
+    await check(host, 'rooms ru', 'lobby-rooms-divider-1440-ru')
+    await lang('en')
+    record.dice = []
+    for (const die of ['d20', 'd100']) {
+      const player = die === 'd20' ? host : guest
+      await rollDie(player, die)
+      const canvases = [host, guest].map((p) => p.locator('.diceTable canvas'))
+      await Promise.all(canvases.map((c) => c.waitFor()))
+      if (die === 'd20' && name === 'chromium') {
+        await click('.diceButton')
+        await host.waitForSelector('.diceTable canvas[data-settled]')
+        await host.screenshot({ path: join(out, 'dice-3d-rolling-1440.png') })
+        await host.keyboard.press('Escape')
+      }
+      await Promise.all(canvases.map((c) => c.waitFor({ state: 'detached' })))
+      const cards = await Promise.all(
+        [host, guest].map((p) => p.locator('.rollCard[data-die=' + die + ']').innerText())
+      )
+      assert.equal(cards[0], cards[1])
+      const stats = await host.evaluate(() => window.lastRoll)
+      assert(
+        stats.frames > 1 && stats.dpr <= 2.01 && stats.adapter === 'true' && stats.elapsed >= 1450,
+        JSON.stringify(stats)
+      )
+      const face =
+        die === 'd20' ? Number(stats.settled) : stats.settled.split('+').reduce((n, x) => n + Number(x), 0) || 100
+      assert.equal(Number(await host.locator('.rollCard[data-die=' + die + '] output').innerText()), face)
+      record.dice.push({ die, ...stats, timers: await ambientTimers(host, name) })
+    }
+    requestRoll = true
+    await click('[data-seat="Seren Vale"] .cue')
+    await host.locator('article.live').filter({ hasText: 'Seren tilts' }).waitFor()
+    finish()
+    for (const page of [host, guest]) {
+      await page.waitForSelector('article.assistant .rollCard[aria-busy=false]')
+      assert.doesNotMatch(await page.locator('.timeline').innerText(), /\[\[roll:/)
+    }
+    requestRoll = false
+    await host.mouse.move(2, 2)
+    await check(host, 'dice cards', 'dice-card-chat-1440')
+    await host.setViewportSize({ width: 768, height: 1024 })
+    await check(host, 'room cards tablet')
+    await lang('ru')
+    await check(host, 'room cards tablet ru')
+    await lang('en')
+    await host.setViewportSize({ width: 390, height: 844 })
+    await wait(450)
+    await host.locator('article').last().scrollIntoViewIfNeeded()
+    await check(host, 'rooms mobile', 'lobby-rooms-mobile-390')
+    await lang('ru')
+    await click('.diceButton')
+    await check(host, 'room tray mobile ru')
+    await host.keyboard.press('Escape')
+    await lang('en')
+    await host.setViewportSize(desktop)
+    await wait(550)
     await click('.groupControls [data-action=archive]')
     await check(host, 'archive', 'lobby-archive-modal-1440')
     await click('.sceneDecision .primary')
@@ -316,7 +435,7 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
       await host.waitForSelector('article')
       await host.mouse.move(2, 2)
       assert.equal(await host.locator('html').getAttribute('data-theme'), theme)
-      await check(host, theme, theme === 'grimoire' ? 'lobby-grimoire-1440' : null)
+      await check(host, theme, theme === 'grimoire' ? 'dice-grimoire-1440' : null)
     }
     await guest.locator('.exitRoom').click()
     await guest.waitForSelector('[data-action=solo]')
@@ -394,6 +513,9 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
     await guest.locator('.soloActions .primary').click()
     await finishReply()
     await guest.mouse.move(2, 2)
+    await rollDie(guest, 'd8')
+    await guest.waitForSelector('.diceTable canvas')
+    await guest.waitForSelector('.rollCard[data-die=d8][aria-busy=false]')
     await check(guest, 'solo', 'lobby-guest-solo-1440')
     await guest.locator('article .sceneImages button').click()
     await guest.waitForSelector('.sceneLightbox img')
@@ -437,6 +559,9 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
     await guest.waitForSelector('[data-action=solo]')
     await click('[data-nav=chronicles]')
     await wait(1400)
+    await rollDie(host, 'd12')
+    await host.waitForSelector('.diceTable canvas')
+    await host.waitForSelector('.rollCard[data-die=d12][aria-busy=false]')
     record.after = await ambientTimers(host, name)
     assert.equal(record.after, record.baseline)
     await host.emulateMedia({ reducedMotion: 'reduce' })
@@ -448,6 +573,9 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
     await click('.groupLink')
     await host.waitForSelector('article')
     await wait(400)
+    await rollDie(host, 'd4')
+    await host.waitForSelector('.rollCard[data-die=d4][aria-busy=false]')
+    assert.equal(await host.locator('.diceTable canvas').count(), 0)
     record.reduced = await host.evaluate(() => ({
       frames: window.frameRequests,
       rendered: Number(document.querySelector('canvas').dataset.frames || 0),
@@ -468,6 +596,7 @@ export async function verifyGroup(browser, name, out, verifyDrawer) {
     console.log(name, 'lobby passed', metrics.length, record.baseline, record.after)
   } catch (e) {
     await host.screenshot({ path: join(out, 'debug-host-' + name + '.png') }).catch(() => {})
+    console.log(errors)
     throw e
   } finally {
     globalThis.fetch = original

@@ -1,3 +1,6 @@
+import { DiceButton, DiceStage, RollCards } from './Dice'
+import { Rooms, RoomEditor, MoveSeat, type RoomTools } from './Rooms'
+import type { LobbyRoom } from '../domain/state'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -48,6 +51,14 @@ function Line({
   act: Act
 }) {
   const [draft, set] = useState<string>()
+  if (m.systemKind === 'scene_resumed')
+    return (
+      <div className="sceneResumed" title={new Date(m.createdAt).toLocaleString()}>
+        <span>✦</span>
+        {t('resumed')} · {t('entered').replace('{name}', m.senderName)}
+        <span>✦</span>
+      </div>
+    )
   return (
     <article className={(m.senderKind === 'human' ? 'user' : 'assistant') + (live ? ' live' : '')}>
       <Face src={m.senderAvatar} code={code} />
@@ -59,7 +70,7 @@ function Line({
               {t('ai')} · {m.model.split('/').pop()}
             </small>
           )}
-          {edit && !live && (
+          {edit && !live && !m.rolls?.length && (
             <div className="actions">
               <Icon title={t('editTurn')} onClick={() => set(m.text)}>
                 <Edit3 />
@@ -94,6 +105,7 @@ function Line({
             <p>{m.thought}</p>
           </details>
         )}
+        {!live && <RollCards t={t} rolls={m.rolls} />}
         {draft === undefined ? (
           <Prose text={m.text || (live ? '…' : '')} />
         ) : (
@@ -117,6 +129,7 @@ function Line({
 }
 type EditLobby = (room: Room, id?: string) => void
 function Cast({
+  tools,
   mine,
   personas,
   ask,
@@ -129,6 +142,7 @@ function Cast({
   close,
   back
 }: {
+  tools: RoomTools
   mine: string
   personas?: Person[]
   ask: Ask
@@ -170,6 +184,7 @@ function Cast({
         />
       )}
       <div className="inspectorBody">
+        <Rooms tools={tools} />
         <section>
           {r.members.map((p) => {
             const ai = p.kind === 'ai',
@@ -189,6 +204,7 @@ function Cast({
                 </div>
                 <div className="seatText">
                   <b>{p.name}</b>
+                  <MoveSeat tools={tools} roomId={p.roomId!} id={p.id} ai={ai} name={p.name} />
                   {ai ? (
                     <>
                       <small>{p.model?.split('/').pop()}</small>
@@ -224,7 +240,7 @@ function Cast({
                     <Edit3 />
                   </Icon>
                 )}
-                {host && open && ai && (
+                {host && open && ai && p.roomId === r.roomId && (
                   <button
                     className="cue"
                     disabled={!live && !queue && !!r.live}
@@ -399,6 +415,8 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
     last = useRef(0)
   const path = 'lobbies/' + code + '/'
   const { ask, dialog } = useDecision(t)
+  const [editor, editRoom] = useState<LobbyRoom | null>()
+  const seen = useRef(new Map<string, number>())
   const [copyUrl, setCopy] = useState('')
   const pictures = usePictures(t, 'lobbies/' + code, show, sending)
   useEffect(() => {
@@ -437,7 +455,7 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
     const stream = new EventSource('/api/' + path + 'events')
     const listen = (event: string, f: (data: any) => void) =>
       stream.addEventListener(event, (e) => f(JSON.parse((e as MessageEvent).data)))
-    for (const event of ['snapshot', 'join', 'leave', 'change', 'message', 'done'])
+    for (const event of ['snapshot', 'join', 'leave', 'change', 'message', 'done', 'lobby_updated'])
       listen(event, (r: Room) => {
         set(r)
         online(true)
@@ -447,6 +465,7 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
         }
       })
     for (const event of ['typing', 'presence', 'start']) listen(event, (data) => set((r) => r && { ...r, ...data }))
+    listen('rooms', (rooms) => set((r) => r && { ...r, rooms }))
     listen('queue', (queue) => set((r) => r && { ...r, queue }))
     for (const event of ['delta', 'thought'])
       listen(event, (chunk) =>
@@ -474,7 +493,8 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
     const wide = matchMedia('(min-width:1200px)')
     const resize = () => toggle(wide.matches)
     function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !document.querySelector('[role=dialog]') && !wide.matches) toggle(false)
+      if (e.key === 'Escape' && !document.querySelector('[role=dialog],[data-choice-portal]') && !wide.matches)
+        toggle(false)
     }
     wide.addEventListener('change', resize)
     document.addEventListener('keydown', escape)
@@ -489,12 +509,22 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
     return () => clearTimeout(timer)
   }, [notice])
   useLayoutEffect(() => {
+    pinned.current = true
+    last.current = 0
+    write('')
+    pictures.clear()
+  }, [room?.roomId])
+  useLayoutEffect(() => {
+    for (const r of room?.rooms ?? [])
+      if (r.id === room?.roomId || !seen.current.has(r.id)) seen.current.set(r.id, r.messageCount)
+  }, [room?.rooms])
+  useLayoutEffect(() => {
     const el = scroll.current
     if (el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [room?.messages.length, room?.live?.text, room?.live?.thought])
+  }, [room?.roomId, room?.messages.length, room?.live?.text, room?.live?.thought])
   const act: Act = async (body) => {
     try {
-      await api(path + 'action', body)
+      await api(path + 'action', { ...body, roomId: room?.roomId })
       return true
     } catch (e) {
       show(e instanceof Error && Object.hasOwn(labels.en, e.message) ? (e.message as Key) : 'providerError')
@@ -529,145 +559,179 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
   const mine = me || room.hostMemberId,
     host = mine === room.hostMemberId,
     open = room.status === 'active'
+  function report(e: unknown) {
+    show(e instanceof Error && Object.hasOwn(labels.en, e.message) ? (e.message as Key) : 'providerError')
+  }
+  const tools = {
+    r: room,
+    t,
+    host,
+    edit: editRoom,
+    unread: Object.fromEntries(
+      room.rooms.map((r) => [r.id, Math.max(0, r.messageCount - (seen.current.get(r.id) ?? r.messageCount))])
+    ),
+    move: (id: string, memberId = 'self') => {
+      void api(path + 'rooms/' + id + '/move', { memberId }).catch(report)
+    }
+  }
+  const current = room.rooms.find((r) => r.id === room.roomId)!
   const typing = room.members.filter((p) => p.id !== mine && room.typing.includes(p.id)).map((p) => p.name)
   return (
     <div className={'roomWrap ' + (right ? 'right' : '')}>
       {dialog}
+      {editor !== undefined && (
+        <RoomEditor t={t} room={editor} close={() => editRoom(undefined)} ask={ask} path={path} report={report} />
+      )}
       {copyUrl && <CopyLink t={t} title="inviteCopy" url={copyUrl} close={() => setCopy('')} />}
       <main className="reading groupReading">
-        <header>
-          {nav}
-          {(!me || host) && (
-            <Icon title={t('lobbies')} onClick={back}>
-              <ArrowLeft />
-            </Icon>
-          )}
-          {room.cover && <img className="stageCover" alt="" src={'/api/lobbies/' + code + '/cover?v=' + room.cover} />}
-          <div className="headline">
-            <h2>{room.title}</h2>
-            <div className="metadata">
-              <span>{t('groupStory')}</span>
-              <small>
-                {room.members.length} / {room.maxParticipants}
-              </small>
-            </div>
-          </div>
-          {!host && (
-            <button
-              className="exitRoom"
-              title={t('leaveLobby')}
-              onClick={async () => {
-                if (open) await act({ type: 'leave' })
-                back()
-              }}
-            >
-              <LogOut />
-              <span>{t('leaveLobby')}</span>
-            </button>
-          )}
-          <button className="inviteChip" onClick={copy} title={t('inviteCopy')}>
-            <Copy />
-            {code}
-          </button>
-          {!right && (
-            <Icon title={t('groupCast')} onClick={() => toggle(true)}>
-              <Users />
-            </Icon>
-          )}
-        </header>
-        <div
-          className="scroll"
-          ref={scroll}
-          onScroll={(e) => {
-            const el = e.currentTarget
-            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70
-          }}
-        >
-          <div className="timeline">
-            <div className="chapter">
-              <span>✦</span>
-              {t(room.scenario ? 'premise' : 'groupStory')}
-              <span>✦</span>
-            </div>
-            {!room.messages.length && !room.live && host && room.members.length < room.maxParticipants && open && (
-              <p className="groupHint">{t('inviteHint')}</p>
+        <DiceStage scene={room.roomId} rolls={room.messages.flatMap((m) => m.rolls ?? [])} t={t}>
+          <header>
+            {nav}
+            {(!me || host) && (
+              <Icon title={t('lobbies')} onClick={back}>
+                <ArrowLeft />
+              </Icon>
             )}
-            {room.scenario && (
-              <div className="groupPremise">
-                <Prose text={room.scenario} />
-              </div>
+            {room.cover && (
+              <img className="stageCover" alt="" src={'/api/lobbies/' + code + '/cover?v=' + room.cover} />
             )}
-            {[...room.messages, ...(room.live ? [room.live] : [])].map((m) => (
-              <Line
-                ask={ask}
-                key={m.id}
-                t={t}
-                code={code}
-                m={m}
-                act={act}
-                live={room.live === m}
-                edit={open && (host || m.memberId === mine)}
-              />
-            ))}
-          </div>
-        </div>
-        <div className="ground">
-          {!open ? (
-            <small>{t('closedLobby')}</small>
-          ) : (
-            <div className="composer">
-              {pictures.preview}
-              <textarea
-                onPaste={pictures.paste}
-                rows={2}
-                placeholder={t('write')}
-                maxLength={16000}
-                value={text}
-                readOnly={sending}
-                onChange={(e) => {
-                  const v = e.target.value
-                  write(v)
-                  if (!v || Date.now() - last.current > 1200) {
-                    last.current = v ? Date.now() : 0
-                    void act({ type: 'typing', active: !!v })
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    !e.nativeEvent.isComposing &&
-                    !e.shiftKey &&
-                    (!ctrl || e.ctrlKey || e.metaKey)
-                  ) {
-                    e.preventDefault()
-                    void submit()
-                  }
-                }}
-              />
-              <div className="tools">
-                {pictures.attach}
-                <small className={typing.length ? 'shimmer' : ''}>
-                  {!connected
-                    ? t('lostConnection')
-                    : typing.length
-                      ? typing.join(', ') + ' ' + t('typingNow')
-                      : room.members.find((p) => p.id === mine)?.name}
+            <div className="headline">
+              <h2>{room.title}</h2>
+              <div className="metadata">
+                <span>{t('groupStory')}</span>
+                <small>
+                  {room.members.length} / {room.maxParticipants}
                 </small>
-                <button
-                  className="primary"
-                  disabled={(!text.trim() && !pictures.images.length) || pictures.busy || sending || !connected}
-                  onClick={submit}
-                >
-                  {t('send')}
-                  <SendHorizontal />
-                </button>
               </div>
             </div>
-          )}
-        </div>
+            {!host && (
+              <button
+                className="exitRoom"
+                title={t('leaveLobby')}
+                onClick={async () => {
+                  if (open) await act({ type: 'leave' })
+                  back()
+                }}
+              >
+                <LogOut />
+                <span>{t('leaveLobby')}</span>
+              </button>
+            )}
+            <button className="inviteChip" onClick={copy} title={t('inviteCopy')}>
+              <Copy />
+              {code}
+            </button>
+            {!right && (
+              <Icon title={t('groupCast')} onClick={() => toggle(true)}>
+                <Users />
+              </Icon>
+            )}
+          </header>
+          <Rooms strip tools={tools} />
+          <div
+            className="scroll"
+            ref={scroll}
+            onScroll={(e) => {
+              const el = e.currentTarget
+              pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70
+            }}
+          >
+            <div className="timeline">
+              <div className="chapter">
+                <span>✦</span>
+                {t(room.scenario ? 'premise' : 'groupStory')}
+                <span>✦</span>
+              </div>
+              {!room.messages.length && !room.live && host && room.members.length < room.maxParticipants && open && (
+                <p className="groupHint">{t('inviteHint')}</p>
+              )}
+              {room.scenario && (
+                <div className="groupPremise">
+                  <Prose text={room.scenario} />
+                </div>
+              )}
+              {current.description && <p className="roomAtmosphere">{current.description}</p>}
+              {[...room.messages, ...(room.live ? [room.live] : [])].map((m) => (
+                <Line
+                  ask={ask}
+                  key={m.id}
+                  t={t}
+                  code={code}
+                  m={m}
+                  act={act}
+                  live={room.live === m}
+                  edit={open && (host || m.memberId === mine)}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="ground">
+            {!open ? (
+              <small>{t('closedLobby')}</small>
+            ) : (
+              <div className="composer">
+                {pictures.preview}
+                <textarea
+                  onPaste={pictures.paste}
+                  rows={2}
+                  placeholder={t('write')}
+                  maxLength={16000}
+                  value={text}
+                  readOnly={sending}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    write(v)
+                    if (!v || Date.now() - last.current > 1200) {
+                      last.current = v ? Date.now() : 0
+                      void act({ type: 'typing', active: !!v })
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.nativeEvent.isComposing &&
+                      !e.shiftKey &&
+                      (!ctrl || e.ctrlKey || e.metaKey)
+                    ) {
+                      e.preventDefault()
+                      void submit()
+                    }
+                  }}
+                />
+                <div className="tools">
+                  {pictures.attach}
+                  <DiceButton
+                    roomId={room.roomId}
+                    key={room.roomId}
+                    path={path + 'roll'}
+                    t={t}
+                    disabled={!connected || sending}
+                    report={report}
+                  />
+                  <small className={typing.length ? 'shimmer' : ''}>
+                    {!connected
+                      ? t('lostConnection')
+                      : typing.length
+                        ? typing.join(', ') + ' ' + t('typingNow')
+                        : room.members.find((p) => p.id === mine)?.name}
+                  </small>
+                  <button
+                    className="primary"
+                    disabled={(!text.trim() && !pictures.images.length) || pictures.busy || sending || !connected}
+                    onClick={submit}
+                  >
+                    {t('send')}
+                    <SendHorizontal />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </DiceStage>
       </main>
       <div className="side end" inert={!right}>
         <Cast
+          tools={tools}
           mine={mine}
           personas={personas}
           ask={ask}
