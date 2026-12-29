@@ -796,6 +796,40 @@ it('only lets the owner edit AI thoughts and broadcasts both fields to the room'
   expect((await patch(reply.id, { thought: 'Wrong room' })).status).toBe(403)
 })
 
+it('previews a second room without moving an AI or importing its current room history', async () => {
+  const { request, joinGuest, prefix, owner, act } = await boot()
+  const token = session(await joinGuest('Hall visitor'))
+  const snapshot = async (): Promise<Room> => (await request(prefix + 'snapshot', owner)).json()
+  const { members, roomId: hall } = await snapshot()
+  const [, first, second] = members
+  await act({ type: 'message', text: 'Hall conversation' }, token)
+  const { id } = await (await request(prefix + 'rooms', owner, { name: 'Kitchen', description: 'Warm hearth' })).json()
+  const move = (memberId: string) => request(prefix + 'rooms/' + id + '/move', owner, { memberId })
+  await move('self')
+  await act({ type: 'message', text: 'The kettle sings.' })
+  const path = prefix + 'prompt-preview?roomId=' + id
+  expect((await request(path, token)).status).toBe(403)
+  expect((await request(path + '&aiId=' + second.id, token)).status).toBe(403)
+  for (const actor of [first, second]) {
+    const res = await request(actor === first ? path : path + '&aiId=' + actor.id, owner)
+    expect(res.status).toBe(200)
+    const { messages } = await res.json()
+    const system = messages[0].content
+    expect(system).toContain('Current room: Kitchen\nWarm hearth')
+    expect(system).toContain('You are exclusively ' + actor.name)
+    const cast = system.split('Active scene cast\n')[1].split('\n\nCharacter card')[0]
+    expect(cast).toContain('Mira')
+    expect(cast).not.toContain(actor.name)
+    expect(messages[1].content).toBe('[Mira]: The kettle sings.')
+    expect(JSON.stringify(messages)).not.toMatch(/Hall conversation|Hall visitor/)
+  }
+  expect((await snapshot()).members.filter((p) => p.kind === 'ai').every((p) => p.roomId === hall)).toBe(true)
+  await move(second.id)
+  const local = await (await request(path, owner)).json()
+  expect(local.messages[0].content).toContain('You are exclusively ' + second.name)
+  expect((await request(path + '&aiId=' + members[0].id, owner)).status).toBe(404)
+})
+
 it('previews the exact room dialogue sent to the chosen model with its context budget, for the owner only', async () => {
   const { request, joinGuest, prefix, owner, events, act } = await boot()
   const token = session(await joinGuest('Hidden visitor'))
@@ -815,8 +849,12 @@ it('previews the exact room dialogue sent to the chosen model with its context b
     request(prefix + 'prompt-preview?roomId=' + roomId + '&aiId=' + aiId, cookie)
   expect((await preview(token)).status).toBe(403)
   expect((await preview('')).status).toBe(403)
-  expect((await preview(owner, other.id)).status).toBe(404)
-  expect((await preview(owner, other.id, room.roomId)).status).toBe(403)
+  expect((await preview(owner, other.id)).status).toBe(200)
+  expect((await preview(owner, other.id, 'missing')).status).toBe(404)
+  const hall = await (await preview(owner, other.id, room.roomId)).json()
+  expect(hall.messages[0].content).toContain('Current room: Main hall')
+  expect(hall.messages[1].content).toContain('Private conversation')
+  expect(JSON.stringify(hall)).not.toContain('Find the key.')
   const result = await preview(owner)
   expect(result.status).toBe(200)
   const plan = await result.json()

@@ -27,7 +27,7 @@ Room data and completed messages are saved in the studio SQLite database. Presen
 
 Use the pencil on a message to edit its prose. Guests can edit their own lobby messages. In guest solo chats, **Save & regenerate** replaces later turns with a new response. Only the Studio owner can edit an AI reply’s existing **Thinking veil** in Studio or a lobby. Saved lobby edits are visible to everyone in that room.
 
-The owner can open **Prompt preview** from the lobby header or **Turn director** when an AI is present. Select a character to inspect its system prompt, the room dialogue that fits its context window and the estimated token budget. Preview uses the same context plan as generation. It shows attached images and omits any captions or two-pass notes that would be generated during a live request.
+The owner can open **Prompt preview** from the lobby header or **Turn director** in any room. The preview starts with the first AI in the room, or the lobby’s first AI if none are present. Choose any AI to inspect its system prompt, the current room’s dialogue and the estimated token budget. A label shows when the AI is elsewhere. Previewing a character leaves everyone in place. The preview shows attached images and omits any captions or two-pass notes that would be generated during a live request.
 
 ## Rooms and dice
 

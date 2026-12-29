@@ -24,9 +24,10 @@ export function RoomPromptPreview({
   t: T
   close: () => void
 }) {
-  const [selected, select] = useState(actors[0].id)
-  const actor = actors.find((a) => a.id === selected) ?? actors[0]
+  const [selected, select] = useState<string>()
+  const actor = actors.find((a) => a.id === selected) ?? actors.find((a) => a.roomId === room.roomId) ?? actors[0]
   const active = room.rooms.find((r) => r.id === room.roomId)!
+  const stationed = room.rooms.find((r) => r.id === actor.roomId)
   const [result, set] = useState<{ aiId: string; plan?: Preview }>()
   const url = path + 'prompt-preview?' + new URLSearchParams({ roomId: active.id, aiId: actor.id })
   useEffect(() => {
@@ -50,7 +51,10 @@ export function RoomPromptPreview({
           <DoorOpen />
           {roomTitle(active, t)}
         </span>
-        <small>{actor.model}</small>
+        {stationed && stationed.id !== active.id && (
+          <small className="actorLocation">{t('currentlyIn').replace('{room}', () => roomTitle(stationed, t))}</small>
+        )}
+        <small className="promptModel">{actor.model}</small>
         {actors.length > 1 ? (
           <Choice
             translate={t}

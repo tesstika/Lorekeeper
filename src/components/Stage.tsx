@@ -602,7 +602,7 @@ export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }:
       void api(path + 'rooms/' + id + '/move', { memberId }).catch(report)
     }
   }
-  const actors = room.members.filter((p) => p.kind === 'ai' && p.roomId === room.roomId)
+  const actors = room.members.filter((p) => p.kind === 'ai')
   const openPreview = host && actors.length ? () => preview(true) : undefined
   const editor = editorId === null ? null : room.rooms.find((r) => r.id === editorId)
   const current = room.rooms.find((r) => r.id === room.roomId)!

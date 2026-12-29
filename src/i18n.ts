@@ -1,4 +1,5 @@
 const pairs={
+ currentlyIn:['Currently in {room}','Сейчас в комнате «{room}»'],
  participant:['Participant','Участник'],replyText:['Reply','Ответ'],roomPrompt:['Prompt preview','Что видит модель'],
  systemCast:['System & cast','Система и участники'],roomHistory:['Room history','История комнаты'],
  rooms:['Rooms','Комнаты'],mainHall:['Main hall','Общий зал'],addRoom:['Add room','Новая комната'],editRoom:['Edit room','Редактировать комнату'],

@@ -496,13 +496,15 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     if (!owner(req)) return fail(res, 'invalid', 403)
     const lobbyRow = lobby(req.params.code.toUpperCase())
     if (!lobbyRow) return fail(res, 'missingLobby', 404)
-    const { id, hostMemberId } = lobbyRow
-    const { roomId, aiId } = z.object({ roomId: z.string(), aiId: z.string() }).parse(req.query)
-    const cast = members(id)
-    if (!cast.some((p) => p.id === hostMemberId && p.roomId === roomId)) return fail(res, 'invalid', 403)
-    const ai = cast.find((p) => p.kind === 'ai' && p.roomId === roomId && p.id === aiId)
-    if (!ai) return fail(res, 'invalid', 404)
+    const { id } = lobbyRow
+    const { roomId, aiId } = z.object({ roomId: z.string(), aiId: z.string().optional() }).parse(req.query)
+    if (!sql.prepare('SELECT 1 FROM lobby_rooms WHERE lobbyId=? AND id=?').get(id, roomId))
+      return fail(res, 'invalid', 404)
     const room = snapshot(id, hubs.get(id) ?? hub(), roomId)
+    const actors = room.members.filter((p) => p.kind === 'ai')
+    const ai =
+      aiId === undefined ? (actors.find((p) => p.roomId === roomId) ?? actors[0]) : actors.find((p) => p.id === aiId)
+    if (!ai) return fail(res, 'invalid', 404)
     const { chat, card } = speakerContext(room, ai)
     const { state } = db.snapshot()
     const model = lookup(chat, db.catalog(), state)
@@ -511,7 +513,8 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       chat,
       model,
       room,
-      ai,
+      // Scope the prompt to the requested room without adding the speaker to its actual cast.
+      { ...ai, roomId },
       card
     )
     res.json({ messages, system, history, reserve, available, window, dropped, overflow })
