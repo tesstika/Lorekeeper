@@ -24,7 +24,7 @@ export function persist(state:State){
  queue=queue.then(async()=>{revision=(await api('state',{revision,state})).revision})
  return queue
 }
-export async function patchMessage(chatId:string,msgId:string,body:{text:string;truncateAfter?:boolean}){
+export async function patchMessage(chatId:string,msgId:string,body:{text?:string;thought?:string;truncateAfter?:boolean}){
  await queue
  const res=await (await request(`chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(msgId)}`,{...body,revision},undefined,'PATCH')).json() as {revision:number;messages:Turn[]}
  revision=res.revision

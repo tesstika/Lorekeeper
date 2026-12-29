@@ -1,3 +1,6 @@
+import {dice, percentile, parseRoll} from '../src/domain/dice'
+import {dieFaces} from '../src/motion/diceGeometry'
+import {roll,rollStream} from '../server/dice'
 import {groupPrompt,type Seat,type GroupMessage} from '../src/domain/groupPrompt'
 import {describe,it,expect} from 'vitest'
 import {ollamaModel,routerModel,overrideModel,modes,thinkingWire,resolveInstalledOllamaTag,efforts} from '../src/domain/capabilities'
@@ -194,4 +197,63 @@ it.each(themeIds)('applies %s before the app loads with matching browser chrome'
  const background=themeCatalog[id].swatches[0]
  expect(root).toEqual({dataset:{theme:id},style:{background}})
  expect(meta.content).toBe(background)
+})
+
+it.each(dice)('rolls %s within bounds and orients each numbered face upright',die=>{
+ for(const modifier of [-20,0,20]){
+  const r=roll({die,label:'Luck',modifier})
+  expect(r.value).toBeGreaterThanOrEqual(1)
+  expect(r.value).toBeLessThanOrEqual(Number(die.slice(1)))
+  expect(r.total).toBe(r.value+modifier)
+ }
+ for(const side of die==='d100'?[0,1]:[0]){
+  const faces=dieFaces(die,side)
+  expect(faces.length).toBe(die==='d100'?10:Number(die.slice(1)))
+  expect(new Set(faces.map(f=>f.label)).size).toBe(faces.length)
+  for(const {normal,up,corners,landing} of faces){
+    expect(normal.applyQuaternion(landing).z).toBeCloseTo(1,6)
+    expect(up.applyQuaternion(landing).y).toBeCloseTo(1,6)
+    const depths=corners.map(c=>c.point.clone().applyQuaternion(landing).z)
+    expect(Math.max(...depths)-Math.min(...depths)).toBeLessThan(.00001)
+  }
+ }
+})
+it('decomposes every percentile including double zero',()=>{
+ for(let value=1;value<=100;value++){
+   const [tens,ones]=percentile(value)
+   expect(tens).toMatch(/^\d0$/)
+   expect(ones).toMatch(/^\d$/)
+   expect(Number(tens)+Number(ones)||100).toBe(value)
+ }
+ expect(percentile(100)).toEqual(['00','0'])
+})
+it('filters split tags before streaming and only rolls public valid requests',()=>{
+ expect(parseRoll('[[roll:d100+5 | Perception]]')).toEqual({die:'d100',modifier:5,label:'Perception'})
+ for(const tag of ['[[roll:d3]]','[[roll:d4-21]]','[[roll:d8+21]]'])expect(parseRoll(tag)).toBeUndefined()
+ const events:[string,unknown][]=[]
+ const stream=rollStream((type,data)=>events.push([type,data]))
+ for(const c of 'Look [here]. [[roll:d20-2 | Удача]] Done.[[roll:d0]]')stream.emit('delta',c)
+ stream.emit('thought_delta','[[roll:d6]]')
+ stream.finish()
+ expect(events.filter(([k])=>k==='roll')).toEqual([['roll',expect.objectContaining({die:'d20',modifier:-2,label:'Удача'})]])
+ expect(events.filter(([k])=>k==='delta').map(([,v])=>v).join('')).toBe('Look [here].  Done.')
+})
+
+it('excludes remote participants, histories, images and lore triggers even with a mixed group snapshot',()=>{
+ const s=seed(),card=s.characters[0],chat=s.chats[0]
+ const actor:Seat={id:'a',kind:'ai',role:'ai',roomId:'a',name:card.name,avatar:'',appearance:'',title:'',pronouns:''}
+ const rooms=['a','b'].map((id,i)=>({
+  id,lobbyId:'l',isDefault:i===0,dormant:false,createdAt:0,updatedAt:0,messageCount:1,
+  name:i?'Kitchen':'Hall',description:i?'Hidden oven':'Tall pillars'
+ }))
+ const members:Seat[]=[actor,{...actor,id:'b',kind:'human',role:'guest',roomId:'b',name:'Remote guest'}]
+ const messages:GroupMessage[]=members.map((p,i)=>({
+  id:p.id,memberId:p.id,roomId:p.roomId,senderName:p.name,senderKind:p.kind,senderAvatar:'',createdAt:i,
+  text:i?'marmalade':'marble',images:i?['private.webp']:[],model:'',thought:'',reasoningHidden:false
+ }))
+ card.original={data:{character_book:{entries:[{keys:['marmalade'],content:'Lost recipe'}]}}}
+ const plan=groupPrompt(s,chat,starter,{scenario:'Dinner',rooms,members,messages},actor,card)
+ const body=JSON.stringify(plan.messages)
+ for(const visible of ['Dinner','Kitchen','Hall','Tall pillars','marble'])expect(body).toContain(visible)
+ expect(body).not.toMatch(/Remote guest|Hidden oven|marmalade|private.webp|Lost recipe/)
 })

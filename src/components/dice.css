@@ -1,0 +1,41 @@
+.reading{position:relative}
+.diceTable{position:absolute;inset:15% 0 29%;pointer-events:none;z-index:5;display:grid;place-items:center;background:radial-gradient(ellipse closest-side,var(--void) 6%,color-mix(in srgb,var(--void) 86%,transparent) 55%,transparent)}
+.diceTable canvas{width:100%;height:100%;position:absolute;inset:0;filter:drop-shadow(0 12px 9px #000b)}
+.diceTable .icon{pointer-events:auto;position:absolute;right:5%;top:12%;color:var(--accent);background:var(--panel)}
+.diceTable:before{content:'';width:min(48%,280px);aspect-ratio:1;border:1px solid var(--accent-border);border-radius:50%;outline:1px dashed var(--accent-border);outline-offset:9px;box-shadow:0 0 65px var(--accent-tint),inset 0 0 70px var(--accent-tint)}
+.diceButton{color:var(--accent)}
+.diceTray{position:absolute;bottom:67px;left:clamp(15px,3vw,48px);width:min(355px,100% - 30px);max-height:calc(100dvh - 180px);overflow:auto;background:linear-gradient(140deg,var(--accent-tint),transparent 65%),var(--panel);border:1px solid var(--border-strong);box-shadow:0 12px 40px #000a;padding:14px 16px 16px;z-index:6;display:grid;gap:12px;border-radius:3px}
+.trayTitle,.trayBottom,.trayBottom [role=group],.checkTypes,.rollCard{display:flex;align-items:center;gap:8px}
+.trayTitle{font:600 19px var(--serif);color:var(--accent)}
+.trayTitle .icon{margin-left:auto}
+.dieTypes{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dieTypes button,.checkTypes button,.trayBottom [role=group] button{padding:7px 3px;font:12px var(--mono);color:var(--paper);background:var(--input)}
+.diceTray [aria-pressed=true]{color:var(--accent);background:var(--accent-strong);border-color:var(--accent-border)}
+.checkTypes{gap:4px;flex-wrap:wrap}
+.checkTypes button{flex:auto;font:inherit;font-size:11px;padding:5px}
+.trayBottom [role=group]{border:1px solid var(--line);gap:0}
+.trayBottom [role=group] button{width:38px;min-height:34px}
+.trayBottom .primary{flex:1}
+.rollCard{margin-top:7px;border:1px solid var(--accent-border);border-left:2px solid var(--edge);background:linear-gradient(110deg,var(--accent-tint),transparent),var(--panel);padding:12px 17px;gap:15px;position:relative}
+.dieBadge{flex:none;display:grid;place-items:center;position:relative;width:45px;height:48px;color:var(--secondary);font:13px var(--mono);isolation:isolate}
+.dieBadge:before,.dieBadge:after{content:'';position:absolute;inset:0;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:var(--secondary);z-index:-1}
+.dieBadge:after{inset:1.5px;background:var(--raised)}
+.checkName{min-width:0;overflow-wrap:anywhere;font:600 18px/1.2 var(--serif);color:var(--paper)}
+.assistant .rollCard{margin-bottom:12px}
+.rollCard small{display:block;color:var(--dim);font:11px var(--mono);margin-top:5px}
+.rollCard .criticalGold{color:#f5ce70}
+.rollCard .criticalRed{color:#ff8493}
+.rollCard output{margin-left:auto;color:var(--accent);font:600 36px/1 var(--serif);font-variant-numeric:lining-nums}
+.rollCard output span{font:16px var(--mono);color:var(--dim)}
+.rollCard[aria-busy=true] output,.rollCard[aria-busy=true] small{visibility:hidden}
+.rollCard[aria-busy=true]:after{content:'✦';position:absolute;right:20px;color:var(--secondary);font-size:20px}
+@media(max-width:600px){
+ .rollCard{gap:8px;padding:9px}
+ .dieBadge{width:37px;height:40px;font-size:11px}
+ .rollCard output{font-size:28px}
+ .rollCard output span{font-size:12px}
+ .checkName{font-size:16px}
+ .diceTray{bottom:59px}
+ .reading .tools .quick,.guestSolo .tools>div{min-width:0}
+ .reading .tools .compact{max-width:100%}
+}

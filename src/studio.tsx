@@ -111,6 +111,7 @@ export function useController(initial:Snapshot,lobby?:string){
  try{
  await stream('generate',{chat:c.id,regenerate},(event,data)=>{
  if(event==='meta'&&data.kind==='notice'&&data.code==='reasoning_forced_hidden')reply.reasoningHidden=true
+ if(event==='roll')reply.rolls=[...reply.rolls??[],data]
  if(event==='thought_delta')reply.thought=(reply.thought??'')+data
  if(event==='delta'){
  if(!reply.text)reply.seconds=+((performance.now()-start)/1000).toFixed(1)
@@ -121,7 +122,7 @@ export function useController(initial:Snapshot,lobby?:string){
  },ac.signal)
  }catch(e){error(e)}
  finally{
- if(reply.text||reply.thought)update(d=>{
+ if(reply.text||reply.thought||reply.rolls?.length)update(d=>{
  const q=d.chats.find(x=>x.id===c.id)
  if(!q)return
  if(promptTokens)q.calibration={model:modelKey(c),promptTokens,ratio:Math.max(.25,Math.min(4,promptTokens/plan.raw))}
@@ -140,10 +141,10 @@ export function useController(initial:Snapshot,lobby?:string){
  if(!regenerate)update(d=>d.chats.find(q=>q.id===c.id)!.messages.push({id:createId(),role:'user',text,images}))
  await runGeneration(regenerate)
  }
- async function editMessage(msgId:string,text:string,regenerateAfter=false){
+ async function editMessage(msgId:string,text:string,regenerateAfter=false,thought?:string){
  if(controller.current||!c)return
  try{
- const messages=await patchMessage(c.id,msgId,{text,truncateAfter:regenerateAfter})
+ const messages=await patchMessage(c.id,msgId,{text,thought,truncateAfter:regenerateAfter})
  const draft=structuredClone(latest.current)
  const q=draft.chats.find(x=>x.id===c.id)
  if(q)q.messages=messages

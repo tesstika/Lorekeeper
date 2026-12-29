@@ -1,3 +1,4 @@
+import {rollStream} from './dice.ts'
 import {ollamaModel,routerModel,thinkingWire,resolveInstalledOllamaTag,overrideModel,type Model,type Provider} from '../src/domain/capabilities.ts'
 import {normalizeSystemPlacement,prompt,type Message} from '../src/domain/context.ts'
 import {modelKey,type State,type Chat,type Catalog} from '../src/domain/state.ts'
@@ -138,7 +139,8 @@ async function withImages(db:Storage,s:State,m:Model,msg:Message,signal:AbortSig
  }
  return {role:msg.role,content:[msg.content,...captions].join('\n')}
 }
-export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit:Emit,build=prompt,read?:ImageReader){
+export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,sink:Emit,build=prompt,read?:ImageReader){
+ const stream=rollStream(sink),emit=stream.emit
  let catalog=db.catalog()
  if(c.provider==='Ollama'&&!catalog.Ollama.some(m=>m.id===resolveInstalledOllamaTag(c.model,catalog.Ollama.map(x=>x.id))))catalog=(await refresh('Ollama',db,signal)).catalog
  const m=lookup(c,catalog,s),local=m.provider==='Ollama',key=local?'':db.key(m.provider)
@@ -177,6 +179,7 @@ export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit
  }
  if(attempt!==body)emit('meta',{kind:'notice',code:'reasoning_forced_hidden'})
  await consume(res,(kind,value)=>{if(!off||kind!=='thought_delta')emit(kind,value)},m.provider,key)
+ stream.finish()
  return
  }
 }

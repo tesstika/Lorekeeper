@@ -5,8 +5,9 @@ import { efforts, providers } from '../src/domain/capabilities.ts'
 import { groupPrompt, type Lobby, type Seat, type GroupMessage, type Room } from '../src/domain/groupPrompt.ts'
 import type { Character, Chat } from '../src/domain/state.ts'
 import { chatImage, type Storage } from './storage.ts'
+import { rollSpec, roll } from './dice.ts'
 import { cookie } from './access.ts'
-import { generate } from './providers.ts'
+import { generate, lookup } from './providers.ts'
 
 import { avatar, newProfile as profile, profile as fields } from './profile.ts'
 
@@ -84,30 +85,48 @@ const action = z.discriminatedUnion('type', [
 ])
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+function director() {
+  return {
+    queue: [] as string[],
+    live: undefined as GroupMessage | undefined,
+    controller: undefined as AbortController | undefined,
+    next: 0
+  }
+}
 function hub() {
   return {
     polling: new Map<string, NodeJS.Timeout>(),
     clients: new Map<Response, string>(),
     typing: new Map<string, NodeJS.Timeout>(),
-    queue: [] as string[],
-    live: undefined as GroupMessage | undefined,
-    controller: undefined as AbortController | undefined,
+    locations: new Map<string, string>(),
+    scenes: new Map<string, ReturnType<typeof director>>(),
     deleted: false,
-    sequence: 0,
-    next: 0
+    sequence: 0
   }
 }
 type Hub = ReturnType<typeof hub>
+function scene(h: Hub, roomId: string) {
+  let d = h.scenes.get(roomId)
+  if (!d) h.scenes.set(roomId, (d = director()))
+  return d
+}
 function send(res: Response, id: number, event: string, data: unknown) {
   if (!res.destroyed && !res.writableEnded)
     res.write('id: ' + id + '\nevent: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n')
 }
-function broadcast(h: Hub, event: string, data: unknown) {
+function broadcast(h: Hub, event: string, data: unknown, roomId?: string) {
   h.sequence++
-  for (const res of h.clients.keys()) send(res, h.sequence, event, data)
+  for (const [res, user] of h.clients)
+    if (!roomId || h.locations.get(user) === roomId) send(res, h.sequence, event, data)
 }
-function presence(h: Hub) {
-  return { online: [...new Set([...h.clients.values(), ...h.polling.keys()])], typing: [...h.typing.keys()] }
+function announce(h: Hub, event: string) {
+  for (const [client, user] of h.clients) send(client, ++h.sequence, event, presence(h, h.locations.get(user)))
+}
+function presence(h: Hub, roomId?: string) {
+  return {
+    online: [...new Set([...h.clients.values(), ...h.polling.keys()])],
+    typing: [...h.typing.keys()].filter((id) => h.locations.get(id) === roomId)
+  }
 }
 function typing(h: Hub, id: string, active: boolean) {
   const last = h.typing.get(id)
@@ -118,11 +137,12 @@ function typing(h: Hub, id: string, active: boolean) {
       setTimeout(() => typing(h, id, false), 4000)
     )
   else h.typing.delete(id)
-  if (!!last !== active) broadcast(h, 'typing', presence(h))
+  if (!!last !== active) announce(h, 'typing')
 }
 function newMessage(p: Seat, text = ''): GroupMessage {
   return {
     id: randomUUID(),
+    roomId: p.roomId,
     memberId: p.id,
     senderName: p.name,
     senderKind: p.kind,
@@ -155,7 +175,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
   function members(id: string) {
     return sql
       .prepare(
-        `SELECT id,kind,role,name,title,pronouns,appearance,avatar,characterId,provider,model,
+        `SELECT id,roomId,kind,role,name,title,pronouns,appearance,avatar,characterId,provider,model,
  thinkingMode,budget,note,description,personality,speechStyle,backstory,notes FROM lobby_members WHERE lobbyId=? ORDER BY seatOrder`
       )
       .all(id) as unknown as Seat[]
@@ -169,32 +189,63 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       .get(room.id, hash(token))
     return guest && String(guest.id)
   }
-  function snapshot(id: string, h: Hub): Room {
+  function rooms(id: string) {
+    return sql
+      .prepare(
+        `SELECT r.id,r.lobbyId,r.name,r.description,r.isDefault,r.dormant,r.createdAt,r.updatedAt,
+      (SELECT count(*) FROM lobby_messages WHERE roomId=r.id AND senderKind<>'system') AS messageCount
+      FROM lobby_rooms r WHERE lobbyId=? ORDER BY isDefault DESC,createdAt,rowid`
+      )
+      .all(id)
+      .map((r) => ({ ...r, isDefault: !!r.isDefault, dormant: !!r.dormant })) as unknown as Room['rooms']
+  }
+  function snapshot(id: string, h: Hub, roomId: string): Room {
+    const d = scene(h, roomId)
     const row = sql.prepare('SELECT * FROM lobbies WHERE id=?').get(id)!
     const messages = sql
-      .prepare('SELECT * FROM lobby_messages WHERE lobbyId=? ORDER BY createdAt,rowid')
-      .all(id)
-      .map((row) => ({ ...row, images: JSON.parse(String(row.images)), reasoningHidden: !!row.reasoningHidden }))
+      .prepare('SELECT * FROM lobby_messages WHERE lobbyId=? AND roomId=? ORDER BY createdAt,rowid')
+      .all(id, roomId)
+      .map((row) => ({
+        ...row,
+        rolls: JSON.parse(String(row.rolls)),
+        images: JSON.parse(String(row.images)),
+        reasoningHidden: !!row.reasoningHidden
+      }))
     return {
       ...row,
       locked: !!row.locked,
       autoReply: !!row.autoReply,
+      roomId,
+      rooms: rooms(id),
       members: members(id),
       messages,
-      ...presence(h),
-      queue: h.queue,
-      live: h.live
+      ...presence(h, roomId),
+      queue: d.queue,
+      live: d.live
     } as unknown as Room
   }
-  function sync(id: string, h: Hub, event: string) {
+  function sync(id: string, h: Hub, event: string, changedRoom?: string) {
     sql.prepare('UPDATE lobbies SET updatedAt=? WHERE id=?').run(Date.now(), id)
-    broadcast(h, event, snapshot(id, h))
+    h.locations = new Map(members(id).map((p) => [p.id, p.roomId!]))
+    const snapshots = new Map<string, Room>()
+    let summary: Room['rooms'] | undefined
+    for (const [client, user] of h.clients) {
+      const rid = h.locations.get(user)
+      if (!rid) continue
+      if (changedRoom && rid !== changedRoom) {
+        summary ??= rooms(id)
+        send(client, ++h.sequence, 'rooms', summary)
+        continue
+      }
+      if (!snapshots.has(rid)) snapshots.set(rid, snapshot(id, h, rid))
+      send(client, ++h.sequence, event, snapshots.get(rid))
+    }
   }
   function insertSeat(id: string, p: Seat, order: number, token?: string, card?: Character) {
     sql
       .prepare(
-        `INSERT INTO lobby_members (id,lobbyId,kind,role,name,title,pronouns,appearance,avatar,characterId,provider,model,thinkingMode,budget,note,card,tokenHash,seatOrder,joinedAt,description,personality,speechStyle,backstory,notes)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO lobby_members (id,lobbyId,kind,role,name,title,pronouns,appearance,avatar,characterId,provider,model,thinkingMode,budget,note,card,tokenHash,seatOrder,joinedAt,description,personality,speechStyle,backstory,notes,roomId)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       )
       .run(
         p.id,
@@ -220,12 +271,15 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         p.personality ?? '',
         p.speechStyle ?? '',
         p.backstory ?? '',
-        p.notes ?? ''
+        p.notes ?? '',
+        p.roomId ?? rooms(id)[0].id
       )
   }
-  function insertMessage(id: string, m: GroupMessage) {
+  function writeMessage(id: string, m: GroupMessage) {
     sql
-      .prepare('INSERT INTO lobby_messages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .prepare(
+        'INSERT INTO lobby_messages(id,lobbyId,memberId,senderName,senderKind,senderAvatar,text,thought,model,reasoningHidden,createdAt,editedAt,images,roomId,systemKind,rolls) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+      )
       .run(
         m.id,
         id,
@@ -239,38 +293,246 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         +m.reasoningHidden,
         m.createdAt,
         null,
-        JSON.stringify(m.images ?? [])
+        JSON.stringify(m.images ?? []),
+        m.roomId!,
+        m.systemKind ?? null,
+        JSON.stringify(m.rolls ?? [])
       )
   }
-  function release(id: string, h: Hub) {
-    if (!h.clients.size && !h.polling.size && !h.controller && !h.typing.size && hubs.get(id) === h) hubs.delete(id)
-  }
-  async function run(id: string, h: Hub) {
-    if (h.controller) return
-    while (h.queue.length) {
-      const room = snapshot(id, h),
-        speaker = h.queue.shift()
-      const ai = room.members.find((p) => p.id === speaker && p.kind === 'ai')
-      if (!ai || room.status === 'archived') break
-      const ac = (h.controller = new AbortController())
-      const live = (h.live = newMessage(ai))
-      broadcast(h, 'start', { live, queue: h.queue })
-      try {
-        const card = JSON.parse(
-          String(sql.prepare('SELECT card FROM lobby_members WHERE id=?').get(ai.id)!.card)
-        ) as Character
-        const chat: Chat = {
-          id,
-          title: room.title,
-          character: card.id,
-          provider: ai.provider!,
-          model: ai.model!,
-          mode: ai.thinkingMode === 'twoPass' ? 'auto' : ai.thinkingMode,
-          stepped: ai.thinkingMode === 'twoPass',
-          budget: ai.budget,
-          temperature: room.temperature,
-          messages: []
+  function insertMessage(id: string, m: GroupMessage) {
+    sql.exec('BEGIN IMMEDIATE')
+    try {
+      // AI replies can finish after a human message. Order by commit time, with rowid breaking ties.
+      m.createdAt = Date.now()
+      const pending = sql.prepare('SELECT pendingResumeBy FROM lobby_rooms WHERE id=?').get(m.roomId!)?.pendingResumeBy
+      if (pending) {
+        const last = sql
+          .prepare(
+            `SELECT systemKind FROM lobby_messages WHERE roomId=?
+          ORDER BY createdAt DESC,rowid DESC LIMIT 1`
+          )
+          .get(m.roomId!)
+        if (
+          last &&
+          last.systemKind !== 'scene_resumed' &&
+          sql.prepare("SELECT 1 FROM lobby_messages WHERE roomId=? AND senderKind<>'system' LIMIT 1").get(m.roomId!)
+        ) {
+          const { memberId, senderName, senderAvatar } = JSON.parse(String(pending))
+          writeMessage(id, {
+            id: randomUUID(),
+            roomId: m.roomId,
+            memberId,
+            senderName,
+            senderAvatar,
+            senderKind: 'system',
+            systemKind: 'scene_resumed',
+            text: '',
+            thought: '',
+            model: '',
+            reasoningHidden: false,
+            createdAt: m.createdAt
+          })
         }
+        sql
+          .prepare('UPDATE lobby_rooms SET dormant=0,pendingResumeBy=NULL,updatedAt=? WHERE id=?')
+          .run(m.createdAt, m.roomId!)
+      }
+      writeMessage(id, m)
+      sql.exec('COMMIT')
+    } catch (error) {
+      sql.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  // A visit lasts until the last seat leaves, even across disconnects or a server restart.
+  function reconcile(id: string) {
+    const cast = members(id)
+    for (const room of rooms(id)) {
+      const entrant = cast.find((p) => p.roomId === room.id)
+      if (!entrant) {
+        sql
+          .prepare(
+            `UPDATE lobby_rooms SET dormant=1,pendingResumeBy=NULL,updatedAt=?
+          WHERE id=? AND (dormant=0 OR pendingResumeBy IS NOT NULL)`
+          )
+          .run(Date.now(), room.id)
+      } else if (room.dormant) {
+        // Keep the first entrant until someone speaks or rolls. Empty rooms need no separator.
+        const pending = room.messageCount
+          ? JSON.stringify({ memberId: entrant.id, senderName: entrant.name, senderAvatar: entrant.avatar })
+          : null
+        sql
+          .prepare(
+            `UPDATE lobby_rooms SET dormant=?,pendingResumeBy=?,updatedAt=?
+          WHERE id=? AND pendingResumeBy IS NULL`
+          )
+          .run(+(pending !== null), pending, Date.now(), room.id)
+      }
+    }
+  }
+
+  const details = z.object({
+    name: z.string().trim().min(1).max(48),
+    description: z.string().trim().max(512).default('')
+  })
+  app.all(
+    ['/api/lobbies/:code/rooms', '/api/lobbies/:code/rooms/:roomId', '/api/lobbies/:code/rooms/:roomId/move'],
+    (req, res) => {
+      const { code, roomId } = req.params as Record<string, string>
+      const lobbyRow = lobby(code.toUpperCase())
+      if (!lobbyRow) return fail(res, 'missingLobby', 404)
+      const me = currentMemberId(req, lobbyRow)
+      const host = me === lobbyRow.hostMemberId
+      if (!me || (!host && req.method !== 'POST')) return fail(res, 'invalid', 403)
+      if (lobbyRow.status !== 'active') return fail(res, 'closedLobby', 409)
+      const id = lobbyRow.id,
+        h = hubs.get(id) ?? hub(),
+        list = rooms(id)
+      const target = list.find((r) => r.id === roomId)
+      if (roomId && !target) return fail(res, 'invalid', 404)
+      const moving = /\/move\/?$/.test(req.path)
+      if (moving && req.method !== 'POST') return fail(res)
+      const now = Date.now()
+      const rid = roomId || randomUUID()
+      let update: () => void
+      let after = () => {}
+      if (!roomId && req.method === 'POST') {
+        if (list.length >= 12) return fail(res, 'roomLimit', 409)
+        const data = details.parse(req.body)
+        update = () => {
+          sql
+            .prepare('INSERT INTO lobby_rooms(id,lobbyId,name,description,createdAt,updatedAt) VALUES(?,?,?,?,?,?)')
+            .run(rid, id, data.name, data.description, now, now)
+        }
+      } else if (target && moving) {
+        const { memberId } = z.object({ memberId: z.string().default('self') }).parse(req.body ?? {})
+        const p = members(id).find((p) => p.id === (memberId === 'self' ? me : memberId))
+        if (!p || (!host && p.id !== me)) return fail(res, 'invalid', 403)
+        if (p.roomId === rid) return res.json(true)
+        const origin = h.scenes.get(p.roomId!)
+        if (origin?.live?.memberId === p.id) return fail(res, 'busy', 409)
+        update = () => {
+          sql.prepare('UPDATE lobby_members SET roomId=? WHERE id=?').run(rid, p.id)
+        }
+        after = () => {
+          typing(h, p.id, false)
+          if (origin) origin.queue = origin.queue.filter((x) => x !== p.id)
+        }
+      } else if (target && req.method === 'PATCH') {
+        const data = details.parse({ ...target, ...req.body })
+        update = () => {
+          sql
+            .prepare('UPDATE lobby_rooms SET name=?,description=?,updatedAt=? WHERE id=?')
+            .run(data.name, data.description, now, rid)
+        }
+      } else if (target && req.method === 'DELETE') {
+        if (target.isDefault) return fail(res, 'invalid', 409)
+        if (h.scenes.get(rid)?.controller) return fail(res, 'busy', 409)
+        const occupants = members(id).filter((p) => p.roomId === rid)
+        update = () => {
+          sql.prepare('UPDATE lobby_members SET roomId=? WHERE roomId=?').run(list[0].id, rid)
+          sql
+            .prepare(
+              `DELETE FROM lobby_media WHERE lobbyId=? AND file IN (
+            SELECT i.value FROM lobby_messages m,json_each(m.images) i WHERE m.roomId=?
+          ) AND NOT EXISTS (
+            SELECT 1 FROM lobby_messages m,json_each(m.images) i WHERE m.lobbyId=? AND m.roomId<>? AND i.value=lobby_media.file
+          )`
+            )
+            .run(id, rid, id, rid)
+          sql.prepare('DELETE FROM lobby_messages WHERE roomId=?').run(rid)
+          sql.prepare('DELETE FROM lobby_rooms WHERE id=?').run(rid)
+        }
+        after = () => {
+          for (const p of occupants) typing(h, p.id, false)
+          h.scenes.delete(rid)
+        }
+      } else return fail(res)
+      sql.exec('BEGIN IMMEDIATE')
+      try {
+        update()
+        reconcile(id)
+        sql.exec('COMMIT')
+      } catch (error) {
+        sql.exec('ROLLBACK')
+        throw error
+      }
+      after()
+      sync(id, h, 'lobby_updated')
+      return res.status(roomId ? 200 : 201).json(rooms(id).find((r) => r.id === rid) ?? true)
+    }
+  )
+  function release(id: string, h: Hub) {
+    if (
+      !h.clients.size &&
+      !h.polling.size &&
+      ![...h.scenes.values()].some((d) => d.controller) &&
+      !h.typing.size &&
+      hubs.get(id) === h
+    )
+      hubs.delete(id)
+  }
+  function speakerContext(room: Room, ai: Seat) {
+    const card = JSON.parse(
+      String(sql.prepare('SELECT card FROM lobby_members WHERE id=?').get(ai.id)!.card)
+    ) as Character
+    const chat: Chat = {
+      id: room.id,
+      title: room.title,
+      character: card.id,
+      provider: ai.provider!,
+      model: ai.model!,
+      mode: ai.thinkingMode === 'twoPass' ? 'auto' : ai.thinkingMode,
+      stepped: ai.thinkingMode === 'twoPass',
+      budget: ai.budget,
+      temperature: room.temperature,
+      messages: []
+    }
+    return { chat, card }
+  }
+
+  app.get('/api/lobbies/:code/prompt-preview', (req, res) => {
+    if (!owner(req)) return fail(res, 'invalid', 403)
+    const lobbyRow = lobby(req.params.code.toUpperCase())
+    if (!lobbyRow) return fail(res, 'missingLobby', 404)
+    const { id } = lobbyRow
+    const { roomId, aiId } = z.object({ roomId: z.string(), aiId: z.string().optional() }).parse(req.query)
+    if (!sql.prepare('SELECT 1 FROM lobby_rooms WHERE lobbyId=? AND id=?').get(id, roomId))
+      return fail(res, 'invalid', 404)
+    const room = snapshot(id, hubs.get(id) ?? hub(), roomId)
+    const actors = room.members.filter((p) => p.kind === 'ai')
+    const ai =
+      aiId === undefined ? (actors.find((p) => p.roomId === roomId) ?? actors[0]) : actors.find((p) => p.id === aiId)
+    if (!ai) return fail(res, 'invalid', 404)
+    const { chat, card } = speakerContext(room, ai)
+    const { state } = db.snapshot()
+    const model = lookup(chat, db.catalog(), state)
+    const { messages, system, history, reserve, available, window, dropped, overflow } = groupPrompt(
+      state,
+      chat,
+      model,
+      room,
+      // Scope the prompt to the requested room without adding the speaker to its actual cast.
+      { ...ai, roomId },
+      card
+    )
+    res.json({ messages, system, history, reserve, available, window, dropped, overflow })
+  })
+
+  async function run(id: string, h: Hub, roomId: string) {
+    const d = scene(h, roomId)
+    if (d.controller) return
+    while (d.queue.length) {
+      const room = snapshot(id, h, roomId),
+        speaker = d.queue.shift()
+      const ai = room.members.find((p) => p.roomId === roomId && p.id === speaker && p.kind === 'ai')
+      if (!ai || room.status === 'archived') break
+      const ac = (d.controller = new AbortController())
+      const live = (d.live = newMessage(ai))
+      broadcast(h, 'start', { live, queue: d.queue }, roomId)
+      try {
+        const { chat, card } = speakerContext(room, ai)
         await generate(
           db,
           db.snapshot().state,
@@ -278,31 +540,33 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
           ac.signal,
           (type, data) => {
             if (ac.signal.aborted) return
+            if (type === 'roll') live.rolls = [...(live.rolls ?? []), data]
             if (type === 'meta' && data.code === 'reasoning_forced_hidden') live.reasoningHidden = true
             if (type === 'delta' || type === 'thought_delta') {
               const field = type === 'delta' ? 'text' : 'thought'
               live[field] += data
-              broadcast(h, type === 'delta' ? 'delta' : 'thought', data)
+              broadcast(h, type === 'delta' ? 'delta' : 'thought', data, roomId)
             }
           },
           (s, c, m) => groupPrompt(s, c, m, room, ai, card),
           (file) => Buffer.from(media(id, file)!.bytes as Uint8Array)
         )
-        if (!ac.signal.aborted && (live.text || live.thought)) insertMessage(id, live)
+        if (!ac.signal.aborted && (live.text || live.thought || live.rolls?.length)) insertMessage(id, live)
       } catch (e) {
         if (!ac.signal.aborted) {
           const code = e instanceof Error ? e.message : ''
           broadcast(
             h,
             'issue',
-            ['noVision', 'needKey', 'needHelper', 'overflow', 'ollamaOffline'].includes(code) ? code : 'providerError'
+            ['noVision', 'needKey', 'needHelper', 'overflow', 'ollamaOffline'].includes(code) ? code : 'providerError',
+            roomId
           )
-          h.queue.length = 0
+          d.queue.length = 0
         }
       } finally {
-        h.controller = undefined
-        h.live = undefined
-        if (!h.deleted) sync(id, h, 'done')
+        d.controller = undefined
+        d.live = undefined
+        if (!h.deleted) sync(id, h, 'done', roomId)
       }
     }
     release(id, h)
@@ -312,7 +576,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     res.json(
       sql
         .prepare(
-          `SELECT l.*,count(m.id) AS seats,(SELECT count(*) FROM lobby_messages WHERE lobbyId=l.id) AS messageCount FROM lobbies l JOIN lobby_members m ON l.id=m.lobbyId
+          `SELECT l.*,count(m.id) AS seats,(SELECT count(*) FROM lobby_messages WHERE lobbyId=l.id AND senderKind<>'system') AS messageCount FROM lobbies l JOIN lobby_members m ON l.id=m.lobbyId
  GROUP BY l.id ORDER BY updatedAt DESC`
         )
         .all()
@@ -356,6 +620,11 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
           now,
           data.temperature ?? 0.85
         )
+      sql
+        .prepare(
+          "INSERT INTO lobby_rooms(id,lobbyId,name,isDefault,dormant,createdAt,updatedAt) VALUES(?,?,'Main hall',1,0,?,?)"
+        )
+        .run(randomUUID(), id, now, now)
       insertSeat(
         id,
         {
@@ -436,6 +705,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       if (!card) return fail(res)
       const seat: Seat = {
         ...spec,
+        roomId: old?.roomId,
         id: old?.id ?? randomUUID(),
         kind: 'ai',
         role: 'ai',
@@ -446,12 +716,12 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         appearance: card.appearance || '',
         note: spec.directorNote ?? spec.note
       }
-      if (old && old.id === h.live?.memberId && !same) return fail(res, 'busy', 409)
+      if (old && old.id === h.scenes.get(old.roomId!)?.live?.memberId && !same) return fail(res, 'busy', 409)
       ids.add(seat.id)
       characters.add(card.id)
       prepared.push({ seat, card })
     }
-    if (roster && h.live && !ids.has(h.live.memberId)) return fail(res, 'busy', 409)
+    if (roster && [...h.scenes.values()].some((d) => d.live && !ids.has(d.live.memberId))) return fail(res, 'busy', 409)
     const mode = data.turnMode ?? room.turnMode
     sql.exec('BEGIN IMMEDIATE')
     try {
@@ -474,6 +744,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         // Keep human identities and tokens intact when the AI count changes.
         sql.prepare("UPDATE lobby_members SET seatOrder=-seatOrder WHERE lobbyId=? AND role='guest'").run(id)
         prepared.forEach(({ seat, card }, i) => insertSeat(id, seat, i + 1, undefined, card))
+        reconcile(id)
         cast
           .filter((p) => p.role === 'guest')
           .forEach((p, i) =>
@@ -485,8 +756,10 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       sql.exec('ROLLBACK')
       throw e
     }
-    if (mode === 'manual') h.queue.length = 0
-    else if (roster) h.queue = h.queue.filter((id) => ids.has(id))
+    for (const d of h.scenes.values()) {
+      if (mode === 'manual') d.queue.length = 0
+      else if (roster) d.queue = d.queue.filter((id) => ids.has(id))
+    }
     sync(id, h, 'change')
     res.json({ code: room.code })
   })
@@ -511,8 +784,10 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     const h = hubs.get(id)
     if (h) {
       h.deleted = true
-      h.queue.length = 0
-      h.controller?.abort()
+      for (const d of h.scenes.values()) {
+        d.queue.length = 0
+        d.controller?.abort()
+      }
       for (const timer of [...h.typing.values(), ...h.polling.values()]) clearTimeout(timer)
       broadcast(h, 'lobby_deleted', true)
       for (const client of h.clients.keys()) client.end()
@@ -563,6 +838,33 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     sync(room.id, hubs.get(room.id) ?? hub(), 'change')
     res.json(true)
   })
+  app.patch('/api/lobbies/:code/messages/:msgId', (req, res) => {
+    const isOwner = owner(req)
+    if (!isOwner && req.body?.thought !== undefined) return fail(res, 'invalid', 403)
+    const room = lobby(req.params.code.toUpperCase())
+    if (!room) return fail(res, 'missingLobby', 404)
+    const me = currentMemberId(req, room)
+    const roomId = members(room.id).find((p) => p.id === me)?.roomId
+    if (!me || !roomId) return fail(res, 'invalid', 403)
+    if (room.status !== 'active') return fail(res, 'closedLobby', 409)
+    const { text, thought } = z
+      .object({ text: message.optional(), thought: z.string().max(65536).optional() })
+      .parse(req.body)
+    if (text === undefined && thought === undefined) return fail(res)
+    const row = sql
+      .prepare(
+        'SELECT memberId,senderKind,thought,systemKind,rolls FROM lobby_messages WHERE lobbyId=? AND id=? AND roomId=?'
+      )
+      .get(room.id, req.params.msgId, roomId)
+    if (!row || row.systemKind || (!isOwner && row.memberId !== me) || (row.senderKind !== 'ai' && row.rolls !== '[]'))
+      return fail(res, 'invalid', 403)
+    if (thought !== undefined && (row.senderKind !== 'ai' || !row.thought)) return fail(res)
+    sql
+      .prepare('UPDATE lobby_messages SET text=coalesce(?,text),thought=coalesce(?,thought),editedAt=? WHERE id=?')
+      .run(text ?? null, thought ?? null, Date.now(), req.params.msgId)
+    sync(room.id, hubs.get(room.id) ?? hub(), 'change', roomId)
+    res.json(true)
+  })
   app.all(['/api/lobbies/:code/:op', '/api/lobbies/:code/:op/:file'], async (req, res) => {
     // Joined polling clients must survive invite rotation. Only authenticated snapshots accept a stable room ID.
     const { code, op } = req.params as Record<string, string>
@@ -595,7 +897,15 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       if (!me) return fail(res, 'invalid', 403)
       if (!get || op !== 'media') return fail(res)
       const image = media(id, String(req.params.file))
-      if (!image) return fail(res, 'invalid', 403)
+      const rid = cast.find((p) => p.id === me)!.roomId!
+      if (
+        !image ||
+        (image.memberId !== me &&
+          !sql
+            .prepare('SELECT 1 FROM lobby_messages m,json_each(m.images) i WHERE m.roomId=? AND i.value=?')
+            .get(rid, String(req.params.file)))
+      )
+        return fail(res, 'invalid', 403)
       return res.type('webp').send(Buffer.from(image.bytes as Uint8Array))
     }
     if (!get && op === 'restore') {
@@ -616,6 +926,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       const order = Number(sql.prepare('SELECT max(seatOrder) AS n FROM lobby_members WHERE lobbyId=?').get(id)!.n) + 1
       insertSeat(id, { ...p, id: memberId, role: 'guest', kind: 'human' }, order, key)
       res.cookie(cookieName, key, { httpOnly: true, sameSite: 'strict', path: '/api/lobbies', maxAge: 30 * 86400000 })
+      reconcile(id)
       const active = hubs.get(id)
       if (active) sync(id, active, 'join')
       return res.status(201).json({ me: memberId })
@@ -655,6 +966,10 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       return res.type('png').send(db.image(path))
     }
     const h = hubs.get(id) ?? hub()
+    const actor = cast.find((p) => p.id === me)!
+    const roomId = actor.roomId!
+    h.locations.set(me, roomId)
+    const d = scene(h, roomId)
     if (get && op === 'snapshot') {
       hubs.set(id, h)
       const timer = h.polling.get(me)
@@ -664,12 +979,12 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         setTimeout(() => {
           h.polling.delete(me)
           typing(h, me, false)
-          broadcast(h, 'presence', presence(h))
+          announce(h, 'presence')
           release(id, h)
         }, 6500).unref()
       )
-      if (!timer) broadcast(h, 'presence', presence(h))
-      return res.json(snapshot(id, h))
+      if (!timer) announce(h, 'presence')
+      return res.json(snapshot(id, h, roomId))
     }
     if (get && op === 'events') {
       hubs.set(id, h)
@@ -684,21 +999,29 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         .flushHeaders()
       h.clients.set(res, me)
       // Every connection gets authoritative state, including partial text, regardless of Last-Event-ID.
-      send(res, ++h.sequence, 'snapshot', snapshot(id, h))
-      broadcast(h, 'presence', presence(h))
+      send(res, ++h.sequence, 'snapshot', snapshot(id, h, roomId))
+      announce(h, 'presence')
       const timer = setInterval(() => res.write(': keepalive\n\n'), 20000)
       res.on('close', () => {
         clearInterval(timer)
         h.clients.delete(res)
         if (![...h.clients.values()].includes(me)) typing(h, me, false)
-        broadcast(h, 'presence', presence(h))
+        announce(h, 'presence')
         release(id, h)
       })
       return
     }
+    if (!get && req.body?.roomId && req.body.roomId !== roomId) return fail(res, 'invalid', 409)
+    if (!get && op === 'roll') {
+      const result = roll(rollSpec.parse(req.body))
+      insertMessage(id, { ...newMessage(actor), rolls: [result] })
+      sync(id, h, 'message', roomId)
+      return res.status(201).json(result)
+    }
     if (get || op !== 'action') return fail(res)
+    if (req.body?.type === 'edit' && req.body.thought !== undefined) return fail(res, 'invalid', 403)
     const a = action.parse(req.body),
-      ais = cast.filter((p) => p.kind === 'ai')
+      ais = cast.filter((p) => p.kind === 'ai' && p.roomId === roomId)
     if (a.type === 'typing') {
       if (h.clients.size || h.polling.size) typing(h, me, a.active)
     } else if (a.type === 'message') {
@@ -712,16 +1035,19 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         ),
         images: a.images
       })
-      sync(id, h, 'message')
-      if (room.autoReply && room.turnMode === 'queue' && h.queue.length < 20) {
-        h.queue.push(ais[h.next++ % ais.length].id)
+      sync(id, h, 'message', roomId)
+      if (ais.length && room.autoReply && room.turnMode === 'queue' && d.queue.length < 20) {
+        d.queue.push(ais[d.next++ % ais.length].id)
         hubs.set(id, h)
-        broadcast(h, 'queue', h.queue)
-        void run(id, h)
+        broadcast(h, 'queue', d.queue, roomId)
+        void run(id, h, roomId)
       }
     } else if (a.type === 'edit' || a.type === 'delete') {
-      const row = sql.prepare('SELECT memberId,images FROM lobby_messages WHERE lobbyId=? AND id=?').get(id, a.id)
-      if (!row || (!isHost && row.memberId !== me)) return fail(res, 'invalid', 403)
+      const row = sql
+        .prepare('SELECT memberId,images,systemKind,rolls FROM lobby_messages WHERE lobbyId=? AND id=? AND roomId=?')
+        .get(id, a.id, roomId)
+      if (!row || row.systemKind || (a.type === 'edit' && row.rolls !== '[]') || (!isHost && row.memberId !== me))
+        return fail(res, 'invalid', 403)
       if (a.type === 'edit')
         sql.prepare('UPDATE lobby_messages SET text=?,editedAt=? WHERE id=?').run(a.text, Date.now(), a.id)
       else {
@@ -736,12 +1062,13 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
             .run(id, file, id, file)
         }
       }
-      sync(id, h, 'change')
+      sync(id, h, 'change', roomId)
     } else if (a.type === 'leave' || a.type === 'kick') {
       const target = a.type === 'leave' ? me : a.id
       if ((a.type === 'kick' && !isHost) || !cast.some((p) => p.id === target && p.role === 'guest'))
         return fail(res, 'invalid', 403)
       sql.prepare('DELETE FROM lobby_members WHERE id=?').run(target)
+      reconcile(id)
       for (const [client, user] of h.clients)
         if (user === target) {
           send(client, ++h.sequence, 'removed', true)
@@ -757,21 +1084,23 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       if (!isHost) return fail(res, 'invalid', 403)
       if (a.type === 'speak') {
         if (!ais.some((p) => p.id === a.id)) return fail(res)
-        if ((room.turnMode === 'manual' && h.controller) || h.queue.length >= 20) return fail(res, 'busy', 409)
-        h.queue.push(a.id)
+        if ((room.turnMode === 'manual' && d.controller) || d.queue.length >= 20) return fail(res, 'busy', 409)
+        d.queue.push(a.id)
         hubs.set(id, h)
-        broadcast(h, 'queue', h.queue)
-        void run(id, h)
+        broadcast(h, 'queue', d.queue, roomId)
+        void run(id, h, roomId)
       } else {
         if (a.type === 'stop' || a.type === 'archive') {
-          h.queue.length = 0
-          h.controller?.abort()
+          for (const current of a.type === 'archive' ? h.scenes.values() : [d]) {
+            current.queue.length = 0
+            current.controller?.abort()
+          }
         }
         if (a.type === 'lock') sql.prepare('UPDATE lobbies SET locked=? WHERE id=?').run(+a.locked, id)
         if (a.type === 'rotate') sql.prepare('UPDATE lobbies SET code=? WHERE id=?').run(nextCode(), id)
         if (a.type === 'archive') sql.prepare("UPDATE lobbies SET status='archived' WHERE id=?").run(id)
         if (a.type === 'director') {
-          if (a.turnMode === 'manual') h.queue.length = 0
+          if (a.turnMode === 'manual') for (const current of h.scenes.values()) current.queue.length = 0
           sql
             .prepare('UPDATE lobbies SET turnMode=?,autoReply=? WHERE id=?')
             .run(a.turnMode, +(a.turnMode === 'queue' && a.autoReply), id)
