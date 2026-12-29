@@ -26,12 +26,12 @@ export function readCard(buf:Buffer):Character{
  if(typeof d.name!=='string'||!d.name.trim())throw Error('invalid')
  return {id:createId(),name:d.name,description:d.description??'',original:raw,...Object.fromEntries(fields.filter(k=>d[k]!==undefined).map(k=>[k,d[k]]))}
 }
-const fields=['name','description','personality','behavior','scenario','mes_example','first_mes','alternate_greetings','system_prompt','post_history_instructions'] as const
+const fields=['name','description','personality','behavior','scenario','mes_example','first_mes','alternate_greetings','system_prompt','post_history_instructions','tags'] as const
 export function card(c:Character,v?:number){
  const raw=structuredClone(c.original??{spec:'chara_card_v3',spec_version:'3.0',data:{creator_notes:'',tags:[],creator:'',character_version:'',extensions:{},assets:[]}})
  const data=raw.data??raw
  for(const k of fields)if(c[k]!==undefined&&(data[k]!==undefined||c[k]||!c.original))data[k]=c[k]
- if(!c.original)for(const k of fields)data[k]??=k==='alternate_greetings'?[]:''
+ if(!c.original)for(const k of fields)data[k]??=k==='alternate_greetings'||k==='tags'?[]:''
  if(!v)return raw
  if(v===1)return data
  const {data:_,...extra}=raw.data?raw:{}

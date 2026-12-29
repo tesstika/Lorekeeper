@@ -6,12 +6,14 @@ import {z} from 'zod'
 import {Storage} from './storage.ts'
 import {generate,pull,refresh} from './providers.ts'
 import {providers} from '../src/domain/capabilities.ts'
+import {version} from '../src/domain/state.ts'
+import {themeIds} from '../src/domain/themes.ts'
 import {readCard,card,embedCard} from './cards.ts'
 import {importOld} from './import.ts'
 import type {Emit} from './stream.ts'
 const provider=z.enum(providers)
 const person=z.looseObject({name:z.string(),id:z.string(),description:z.string(),avatar:z.string().regex(/^\/(media\/[a-f0-9]{32}\.png|[012]\.webp)$/).optional()})
-const studio=z.looseObject({characters:z.array(person),personas:z.array(person),chats:z.array(z.looseObject({id:z.string(),provider,model:z.string(),messages:z.array(z.looseObject({text:z.string(),role:z.enum(['user','assistant','system'])}))})),language:z.enum(['en','ru']),presets:z.array(z.object({id:z.string()})),template:z.string()})
+const studio=z.looseObject({characters:z.array(person),personas:z.array(person),chats:z.array(z.looseObject({id:z.string(),provider,model:z.string(),messages:z.array(z.looseObject({text:z.string(),role:z.enum(['user','assistant','system'])}))})),language:z.enum(['en','ru']),theme:z.enum(themeIds).optional(),presets:z.array(z.object({id:z.string()})),template:z.string()})
 export function appFor(db:Storage){
  const app=express(), active=new Set<string>()
  app.disable('x-powered-by')
@@ -27,6 +29,21 @@ export function appFor(db:Storage){
  studio.parse(req.body.state)
  if(!db.save(req.body.state,req.body.revision))return res.status(409).json({error:'conflict'})
  res.json({revision:req.body.revision+1})
+ })
+ app.patch('/api/chats/:id/messages/:msgId',(req,res)=>{
+ const {text,truncateAfter,revision:expected}=z.object({text:z.string(),truncateAfter:z.boolean().optional(),revision:z.number().int().optional()}).parse(req.body)
+ const slot='chat/'+req.params.id
+ if(active.has(slot))return res.status(409).json({error:'busy'})
+ const {state,revision}=db.snapshot()
+ if(expected!==undefined&&expected!==revision)return res.status(409).json({error:'conflict'})
+ const chat=state.chats.find(c=>c.id===req.params.id)
+ if(!chat)return res.status(404).json({error:'invalid'})
+ const idx=chat.messages.findIndex(m=>m.id===req.params.msgId)
+ if(idx<0)return res.status(404).json({error:'invalid'})
+ version(chat.messages[idx]).text=text
+ if(truncateAfter)chat.messages=chat.messages.slice(0,idx+1)
+ if(!db.save(state,revision))return res.status(409).json({error:'conflict'})
+ res.json({revision:revision+1,messages:chat.messages})
  })
  app.post('/api/key',(req,res)=>{
  const {p,key}=req.body

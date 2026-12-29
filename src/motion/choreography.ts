@@ -13,8 +13,6 @@ export function reveal(root:Element|null){
 export function entrance(el:HTMLElement|null){
  if(!el||!motion())return
  const tl=createTimeline().add(el,{opacity:[.35,1],y:[6,0],duration:360,ease:'out(3)'})
- const seal=el.querySelector('.seal')
- if(seal)tl.add(seal,{opacity:[0,1],duration:320},200)
  return ()=>{tl.revert()}
 }
 export function trace(path:SVGPathElement){
@@ -39,4 +37,85 @@ export function tilt(el:HTMLElement){
  const leave=()=>{a.rotateX(0);a.rotateY(0)}
  el.addEventListener('pointermove',move);el.addEventListener('pointerleave',leave)
  return ()=>{a.revert();el.removeEventListener('pointermove',move);el.removeEventListener('pointerleave',leave)}
+}
+export function ritualEntrance(root:HTMLElement|null){
+ if(!root||!motion())return
+ const cards=root.querySelectorAll('.ritualCard')
+ const crest=root.querySelectorAll<SVGGeometryElement>('.crestLine')
+ const tl=createTimeline()
+ if(crest.length)tl.add(createDrawable(crest),{draw:['0 0','0 1'],duration:780,delay:stagger(80),ease:'out(3)'},0)
+ if(cards.length)tl.add(cards,{opacity:[0,1],y:[10,0],scale:[.97,1],delay:stagger(55),duration:360,ease:'out(3)'},60)
+ return ()=>{tl.revert()}
+}
+export function bloom(el:HTMLElement|null):Promise<void>{
+ if(!el||!motion())return Promise.resolve()
+ return new Promise(resolve=>{
+ animate(el,{scale:[1,1.03,1],filter:['brightness(1)','brightness(1.32)','brightness(1)'],duration:280,ease:'out(3)',onComplete:()=>resolve()})
+ })
+}
+export function archiveSweep(el:HTMLElement|null):Promise<void>{
+ if(!el||!motion())return Promise.resolve()
+ const h=el.getBoundingClientRect().height
+ el.style.overflow='hidden'
+ el.style.height=h+'px'
+ return new Promise(resolve=>{
+ const tl=createTimeline({
+ onComplete:()=>{tl.revert();el.style.overflow='';el.style.height='';resolve()}
+ })
+ tl.add(el,{x:[0,22],opacity:[1,.25],boxShadow:['inset 0 0 0 1px rgba(208,159,255,0)','inset 0 0 0 1px rgba(208,159,255,.7)'],duration:190,ease:'inOut(2)'})
+ tl.add(el,{height:[h,0],opacity:[.25,0],paddingTop:0,paddingBottom:0,marginTop:0,marginBottom:0,duration:170,ease:'out(3)'})
+ })
+}
+export function disintegrate(el:HTMLElement|null):Promise<void>{
+ if(!el||!motion())return Promise.resolve()
+ const rect=el.getBoundingClientRect()
+ if(!rect.width||!rect.height)return Promise.resolve()
+ const dpr=Math.min(devicePixelRatio,2)
+ const canvas=document.createElement('canvas')
+ canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr)
+ Object.assign(canvas.style,{position:'fixed',inset:'0',width:innerWidth+'px',height:innerHeight+'px',pointerEvents:'none',zIndex:'95'})
+ document.body.appendChild(canvas)
+ const ctx=canvas.getContext('2d')!
+ ctx.scale(dpr,dpr)
+ const styles=getComputedStyle(document.documentElement)
+ const palette=[styles.getPropertyValue('--purple').trim()||'#e3c3ff',styles.getPropertyValue('--gold').trim()||'#e8c98a',styles.getPropertyValue('--dim').trim()||'#b3a8b8','#4b4054']
+ const particles=Array.from({length:115},()=>{
+ const ember=Math.random()<.42
+ return {
+ x:rect.left+Math.random()*rect.width,
+ y:rect.top+Math.random()*rect.height,
+ vx:(Math.random()-.38)*34,
+ vy:-18-Math.random()*46,
+ curl:(Math.random()-.5)*2.8,
+ size:ember?1.4+Math.random()*2.1:1.1+Math.random()*1.7,
+ color:ember?palette[Math.random()<.55?0:1]:palette[Math.random()<.5?2:3],
+ ember,
+ delay:Math.random()*.22
+ }
+ })
+ const h=rect.height
+ el.style.overflow='hidden'
+ el.style.height=h+'px'
+ const state={t:0}
+ return new Promise(resolve=>{
+ const tl=createTimeline({
+ onComplete:()=>{tl.revert();canvas.remove();el.style.overflow='';el.style.height='';resolve()}
+ })
+ tl.add(el,{opacity:[1,0],scale:[1,.96],duration:260,ease:'in(2)'},0)
+ tl.add(el,{height:[h,0],paddingTop:0,paddingBottom:0,marginTop:0,marginBottom:0,duration:280,ease:'out(3)'},210)
+ tl.add(state,{t:[0,1],duration:650,ease:'linear',onUpdate:()=>{
+ ctx.clearRect(0,0,innerWidth,innerHeight)
+ for(const p of particles){
+ const local=Math.max(0,(state.t-p.delay)/(1-p.delay))
+ if(local<=0||local>=1)continue
+ const alpha=(1-local)*(local<.15?local/.15:1)
+ const px=p.x+p.vx*local+Math.sin(local*5.5+p.curl)*8
+ const py=p.y+p.vy*local-local*local*14
+ ctx.globalAlpha=alpha*(p.ember?.92:.7)
+ ctx.fillStyle=p.color
+ ctx.fillRect(px,py,p.size,p.size)
+ }
+ ctx.globalAlpha=1
+ }},0)
+ })
 }

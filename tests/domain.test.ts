@@ -1,11 +1,12 @@
 import {describe,it,expect} from 'vitest'
 import {ollamaModel,routerModel,overrideModel,modes,thinkingWire,resolveInstalledOllamaTag,efforts} from '../src/domain/capabilities'
-import {estimate,prompt,normalizeSystemPlacement,normalizeTrailingAssistants} from '../src/domain/context'
+import {estimate,prompt,personaBlock,characterTokens,normalizeSystemPlacement,normalizeTrailingAssistants} from '../src/domain/context'
 import {identity,modelKey} from '../src/domain/state'
+import {isTheme,themeIds} from '../src/domain/themes'
 import {seed,starter} from '../server/seed'
 import {payload} from '../server/providers'
 import {consume,ThinkSplit} from '../server/stream'
-import {labels,modelCount} from '../src/i18n'
+import {labels,modelCount,defaultPersonaLabel} from '../src/i18n'
 describe('OpenRouter',()=>{
  it.each(['reasoning','include_reasoning'])('reads %s and stricter limits',parameter=>{
  const m=routerModel({id:'m',supported_parameters:[parameter],context_length:8192,top_provider:{context_length:4096,max_completion_tokens:222}})
@@ -100,6 +101,23 @@ describe('context',()=>{
  expect(identity(s,c)?.id).toBe(s.defaultPersona)
  c.personaNone=true;expect(identity(s,c)).toBeUndefined()
  expect(prompt(s,c,starter).messages[0].content).not.toContain('wandering cartographer')
+ })
+ it('formats rich persona fields into prompt and builds Default (<Name>) label',()=>{
+ const s=seed(),c=s.chats[0]
+ const block=personaBlock(s.personas[0])
+ expect(block).toContain('Wandering Cartographer (she/her)')
+ expect(block).toContain('Appearance:')
+ expect(block).toContain('Backstory:')
+ expect(block).toContain('Notes:')
+ s.template='{{user}} -> {{personaDescription}}'
+ expect(prompt(s,c,starter).messages[0].content).toContain('cracked astrolabe')
+ expect(defaultPersonaLabel(s.personas,s.defaultPersona,k=>labels.en[k])).toBe('Default (Mira)')
+ expect(defaultPersonaLabel(s.personas,s.defaultPersona,k=>labels.ru[k])).toBe('По умолчанию (Mira)')
+ expect(defaultPersonaLabel(s.personas,'',k=>labels.en[k])).toBe('Default (None)')
+ expect(characterTokens(s.characters[0])).toBeGreaterThan(20)
+ expect(themeIds).toHaveLength(5)
+ expect(isTheme('grimoire')).toBe(true)
+ expect(isTheme('light')).toBe(false)
  })
 })
 it('EN and RU keys are identical and populated',()=>{

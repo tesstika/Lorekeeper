@@ -32,15 +32,22 @@ export function Choice({label,value,options,onChange,search=false,compact=false,
  const el=menu.current!,trigger=anchor.current!
  const place=()=>{
  const r=trigger.getBoundingClientRect()
- const width=Math.min(innerWidth-20,Math.max(r.width,search?330:175))
- const up=innerHeight-r.bottom<250&&r.top>innerHeight-r.bottom
- Object.assign(el.style,{left:Math.max(10,Math.min(innerWidth-width-10,r.left))+'px',width:width+'px',top:up?'auto':r.bottom+5+'px',bottom:up?innerHeight-r.top+5+'px':'auto',maxHeight:Math.min(340,(up?r.top:innerHeight-r.bottom)-16)+'px'})
+ const vh=window.visualViewport?.height??innerHeight
+ const vw=window.visualViewport?.width??innerWidth
+ const width=Math.min(vw-20,Math.max(r.width,search?330:175))
+ const up=vh-r.bottom<240&&r.top>vh-r.bottom
+ Object.assign(el.style,{left:Math.max(10,Math.min(vw-width-10,r.left))+'px',width:width+'px',top:up?'auto':r.bottom+5+'px',bottom:up?innerHeight-r.top+5+'px':'auto',maxHeight:Math.min(340,Math.max(160,(up?r.top:vh-r.bottom)-16))+'px'})
  }
  place()
  if(search)input.current?.focus({preventScroll:true})
- function outside(e:Event){if(!el.contains(e.target as Node)&&!trigger.contains(e.target as Node))close(false)}
- document.addEventListener('pointerdown',outside,true);window.addEventListener('resize',place);document.addEventListener('scroll',place,true)
- return ()=>{document.removeEventListener('pointerdown',outside,true);window.removeEventListener('resize',place);document.removeEventListener('scroll',place,true)}
+ function outside(e:Event){
+ const target=e.target as Node|null
+ if(target&&(el.contains(target)||trigger.contains(target)))return
+ if(target instanceof Element&&target.closest('[data-choice-portal]'))return
+ close(false)
+ }
+ document.addEventListener('pointerdown',outside,true);window.addEventListener('resize',place);window.visualViewport?.addEventListener('resize',place);document.addEventListener('scroll',place,true)
+ return ()=>{document.removeEventListener('pointerdown',outside,true);window.removeEventListener('resize',place);window.visualViewport?.removeEventListener('resize',place);document.removeEventListener('scroll',place,true)}
  },[open,search])
  useLayoutEffect(()=>{if(open)document.getElementById(id+index)?.scrollIntoView({block:'nearest'})},[index,open])
  function key(e:React.KeyboardEvent){
@@ -54,19 +61,19 @@ export function Choice({label,value,options,onChange,search=false,compact=false,
  else setIndex(Math.max(0,Math.min(items.length-1,e.key==='Home'?0:e.key==='End'?items.length-1:index+(e.key==='ArrowDown'?1:-1))))
  }
  const control=<button ref={anchor} className={'choice'+(compact?' compact':'')} type="button" role="combobox" aria-label={label} aria-expanded={open} aria-controls={open?id:undefined} aria-activedescendant={open?id+index:undefined} onClick={()=>open?close():start()} onKeyDown={key}><span>{all.find(x=>x[0]===value)?.[1]||value||t('select')}</span><ChevronDown/></button>
- const popup=open&&createPortal(<div ref={menu} className="options" onKeyDown={key}>{search&&<div className="search"><Search/><input ref={input} aria-label={t('find')} value={query} placeholder={t('find')} onChange={e=>{filter(e.target.value);setIndex(0)}}/></div>}<div id={id} role="listbox" aria-label={label}>
+ const popup=open&&createPortal(<div ref={menu} className="options" data-choice-portal="true" onPointerDown={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} onKeyDown={key}>{search&&<div className="optionsSearch"><div className="search"><Search/><input ref={input} aria-label={t('find')} value={query} placeholder={t('find')} onChange={e=>{filter(e.target.value);setIndex(0)}}/></div></div>}<div id={id} role="listbox" aria-label={label}>
  {items.map(([v,name,tag],i)=><div key={v} id={id+i} role="option" aria-selected={value===v} className={index===i?'hot':''} onPointerDown={e=>e.preventDefault()} onClick={()=>choose(i)}><span>{name}{tag&&<small>{tag}</small>}</span>{value===v&&<Check/>}</div>)}
  {!items.length&&<p>{t('noMatches')}</p>}</div></div>,document.body)
  return <>{compact?control:<Field label={label} stacked={stacked}>{control}</Field>}{popup}</>
 }
-export function Modal({title,children}:{title:string;children:ReactNode}){
+export function Modal({title,children,footer,className='',headerExtra}:{title:string;children:ReactNode;footer?:ReactNode;className?:string;headerExtra?:ReactNode}){
  const {t,show}=useStudio()
  const panel=useRef<HTMLDivElement>(null)
  useEffect(()=>{
  const prev=document.activeElement as HTMLElement
  panel.current?.focus({preventScroll:true})
  function keyboard(e:KeyboardEvent){
- if(document.querySelector('.options'))return
+ if(document.querySelector('[data-choice-portal]'))return
  if(e.key==='Escape')show(null)
  if(e.key==='Tab'){
  const controls=panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input:not([type=hidden]),textarea')
@@ -78,9 +85,9 @@ export function Modal({title,children}:{title:string;children:ReactNode}){
  document.addEventListener('keydown',keyboard)
  return ()=>{document.removeEventListener('keydown',keyboard);prev?.focus({preventScroll:true})}
  },[])
- return createPortal(<div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget)show(null)}}><div role="dialog" aria-modal aria-label={title} tabIndex={-1} ref={panel} className="modal"><header><h2>{title}</h2><Icon title={t('close')} onClick={()=>show(null)}><X/></Icon></header>{children}</div></div>,document.body)
+ return createPortal(<div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget&&!(e.target instanceof Element&&e.target.closest('[data-choice-portal]')))show(null)}}><div role="dialog" aria-modal aria-label={title} tabIndex={-1} ref={panel} className={'modal'+(className?' '+className:'')}><header><h2>{title}</h2>{headerExtra}<Icon title={t('close')} onClick={()=>show(null)}><X/></Icon></header><div className="modalBody">{children}</div>{footer&&<footer className="modalFoot">{footer}</footer>}</div></div>,document.body)
 }
 export function Confirm({action,detail}:{action:()=>void;detail?:Key}){
  const {t,show}=useStudio()
- return <Modal title={t('confirm')}>{detail&&<p>{t(detail)}</p>}<footer><button onClick={()=>show(null)}>{t('cancel')}</button><button className="danger" onClick={()=>{action();show(null)}}>{t('remove')}</button></footer></Modal>
+ return <Modal title={t('confirm')} footer={<><button onClick={()=>show(null)}>{t('cancel')}</button><button className="danger" onClick={()=>{action();show(null)}}>{t('remove')}</button></>}>{detail&&<p>{t(detail)}</p>}</Modal>
 }

@@ -4,7 +4,7 @@ import {defaults,modelKey} from '../domain/state'
 import {modes,providers,overrideModel,type Model,type Mode,type Provider} from '../domain/capabilities'
 import {useStudio} from '../studio'
 import {Choice,Icon,Range,Modal,type Option} from './Controls'
-import type {Key,T} from '../i18n'
+import {defaultPersonaLabel,type Key,type T} from '../i18n'
 export const abbreviated=(n:number)=>n>=1000?Math.round(n/1000)+'k':String(n)
 export const modelOptions=(models:Model[],t:T):Option[]=>models.map(m=>[m.id,m.id,[abbreviated(m.contextLength),m.supportsThinking&&t('thinking'),m.supportsVision&&t('vision')].filter(Boolean).join(' · ')])
 const shortKeys:Partial<Record<Mode,Key>>={minimal:'shortMinimal',low:'shortLow',medium:'shortMedium',high:'shortHigh',xhigh:'shortXhigh',max:'shortMax'}
@@ -52,7 +52,7 @@ export function Inspector(){
  <section><div className="caption"><SlidersHorizontal/>{t('configuration')}</div>
  <Choice label={t('provider')} value={c.provider} options={[...providers]} onChange={v=>patch({provider:v as Provider,model:snapshot.catalog[v as Provider][0]?.id??'',context:undefined,mode:undefined})}/>
  <Choice label={t('model')} stacked search options={modelOptions(models,t)} value={c.model} onChange={model=>patch({model,context:undefined,mode:undefined})}/>
- <Choice label={t('persona')} value={c.personaNone?'none':c.persona||''} options={[[ '',t('default')],['none',t('none')],...s.personas.map(p=>[p.id,p.name] as Option)]} onChange={v=>patch({personaNone:v==='none',persona:v==='none'?'':v})}/>
+ <Choice label={t('persona')} value={c.personaNone?'none':c.persona||''} options={[[ '',defaultPersonaLabel(s.personas,s.defaultPersona,t)],['none',t('none')],...s.personas.map(p=>[p.id,p.name] as Option)]} onChange={v=>patch({personaNone:v==='none',persona:v==='none'?'':v})}/>
  <Choice label={t('preset')} value={c.preset||''} options={[[ '',t('default')],...s.presets.map(p=>[p.id,p.name] as Option)]} onChange={preset=>patch({preset,maxTokens:undefined,temperature:undefined})}/>
  <Choice label={t('contextBudget')} value={String(c.context||'')} options={[[ '',t('auto')+' · '+fmt(m.contextLength)],...sizes.map(n=>[String(n),fmt(n)] as Option)]} onChange={v=>patch({context:+v||undefined})}/>
  <Range label={t('temperature')} max={2} step={.01} value={c.temperature??sample.temperature} display={(c.temperature??sample.temperature).toFixed(2)} onChange={temperature=>patch({temperature})}/>

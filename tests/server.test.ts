@@ -124,3 +124,29 @@ it('unloads local helper after a non-thinking first pass',async()=>{
  expect(calls[1].messages[0].content).toContain('draft')
  expect(calls[1].think).toBeUndefined()
 })
+it('patches message text, truncates trailing turns for Save & regenerate, and persists dark themes',async()=>{
+ const {db,url,send}=await boot()
+ const init=await (await fetch(url+'state')).json() as {state:State,revision:number}
+ expect(init.state.chats[0].messages).toHaveLength(3)
+ // In-place edit on user message (id='b')
+ const editRes=await send('chats/atlas/messages/b',{text:'Updated chart question.',revision:init.revision},'PATCH')
+ expect(editRes.ok).toBe(true)
+ const edited=await editRes.json() as {revision:number;messages:any[]}
+ expect(edited.messages).toHaveLength(3)
+ expect(edited.messages[1].text).toBe('Updated chart question.')
+ // Save & regenerate (truncateAfter: true) removes subsequent assistant turn ('c')
+ const truncRes=await send('chats/atlas/messages/b',{text:'Show me the drowned stars.',truncateAfter:true,revision:edited.revision},'PATCH')
+ expect(truncRes.ok).toBe(true)
+ const truncated=await truncRes.json() as {revision:number;messages:any[]}
+ expect(truncated.messages).toHaveLength(2)
+ expect(truncated.messages[1].text).toBe('Show me the drowned stars.')
+ // Persist dark theme + rich persona fields
+ const latest=await (await fetch(url+'state')).json() as {state:State,revision:number}
+ latest.state.theme='grimoire'
+ latest.state.personas[0].notes='New secret note.'
+ expect((await send('state',latest,'PUT')).ok).toBe(true)
+ const reloaded=db.snapshot().state
+ expect(reloaded.theme).toBe('grimoire')
+ expect(reloaded.personas[0].notes).toBe('New secret note.')
+ expect(reloaded.chats[0].messages).toHaveLength(2)
+})

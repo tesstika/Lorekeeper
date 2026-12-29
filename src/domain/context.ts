@@ -1,9 +1,17 @@
-import {defaults,identity,modelKey,version,type State,type Chat} from './state.ts'
+import {defaults,identity,modelKey,version,type State,type Chat,type Person,type Character} from './state.ts'
 import {modes,type Model} from './capabilities.ts'
 export function estimate(text:string){
  let latin=0,cyrillic=0,cjk=0,other=0
  for(const c of text)/\p{Script=Cyrillic}/u.test(c)?cyrillic++:/[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c)?cjk++:c.codePointAt(0)!>65535?other+=2:latin++
  return Math.ceil(latin/3.8+cyrillic/1.9+cjk/1.2+other)
+}
+export function personaBlock(p?:Person){
+ if(!p)return ''
+ const head=[p.title,p.pronouns?'('+p.pronouns+')':''].filter(Boolean).join(' ')
+ return [head,p.description,p.appearance&&'Appearance: '+p.appearance,p.personality&&'Personality: '+p.personality,p.speechStyle&&'Speech: '+p.speechStyle,p.backstory&&'Backstory: '+p.backstory,p.notes&&'Notes: '+p.notes].filter(Boolean).join('\n')
+}
+export function characterTokens(c:Character){
+ return estimate([c.name,c.tagline,c.description,c.backstory,c.personality,c.behavior,c.speechStyle,c.likes,c.dislikes,c.scenario,c.first_mes,...(c.alternate_greetings??[]),c.mes_example,c.system_prompt,c.post_history_instructions].filter(Boolean).join('\n'))
 }
 export type Message={role:string;content:string;images?:string[]}
 export function normalizeSystemPlacement(messages:Message[]){
@@ -17,7 +25,10 @@ export function normalizeTrailingAssistants(messages:Message[]){
 }
 export function prompt(s:State,c:Chat,m:Model){
  const char=s.characters.find(a=>a.id===c.character)!,persona=identity(s,c)
- const data:Record<string,string>={...{char:char.name,user:persona?.name||'User',persona:persona?.description||'',scenario:char.scenario||'',description:char.description,personality:char.personality||'',behavior:char.behavior||'',examples:char.mes_example||''}}
+ const pText=personaBlock(persona)
+ const charDesc=[char.description,char.backstory&&'Backstory: '+char.backstory].filter(Boolean).join('\n')
+ const charPsyche=[char.personality,char.speechStyle&&'Speech: '+char.speechStyle,char.likes&&'Likes: '+char.likes,char.dislikes&&'Dislikes: '+char.dislikes].filter(Boolean).join('\n')
+ const data:Record<string,string>={char:char.name,user:persona?.name||'User',persona:pText,personaDescription:pText,scenario:char.scenario||'',description:charDesc,personality:charPsyche,behavior:char.behavior||'',examples:char.mes_example||''}
  const expand=(v:string)=>v.replace(/\{\{(\w+)\}\}/g,(tag,k)=>data[k]??tag)
  const recent=c.messages.slice(-8).map(t=>version(t).text).join('\n').toLowerCase()
  const entries=char.original?.data?.character_book?.entries??[]

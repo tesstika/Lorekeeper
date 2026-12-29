@@ -1,9 +1,9 @@
-import type {State,Catalog} from './domain/state'
+import type {State,Catalog,Turn} from './domain/state'
 import type {Provider} from './domain/capabilities'
 type Snapshot={state:State;revision:number;catalog:Catalog;version?:string;keys:Provider[]}
-export async function request(path:string,body?:unknown,signal?:AbortSignal){
+export async function request(path:string,body?:unknown,signal?:AbortSignal,method?:string){
  const file=body instanceof Blob
- const r=await fetch('/api/'+path,{method:!body?'GET':path==='state'?'PUT':'POST',headers:{'X-Lorekeeper':'1','Content-Type':file?'application/octet-stream':'application/json'},body:file?body:JSON.stringify(body),signal})
+ const r=await fetch('/api/'+path,{method:method??(!body?'GET':path==='state'?'PUT':'POST'),headers:{'X-Lorekeeper':'1','Content-Type':file?'application/octet-stream':'application/json'},body:file?body:body===undefined?undefined:JSON.stringify(body),signal})
  if(!r.ok)throw Error((await r.json()).error)
  return r
 }
@@ -18,6 +18,12 @@ export async function load(){
 export function persist(state:State){
  queue=queue.then(async()=>{revision=(await api('state',{revision,state})).revision})
  return queue
+}
+export async function patchMessage(chatId:string,msgId:string,body:{text:string;truncateAfter?:boolean}){
+ await queue
+ const res=await (await request(`chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(msgId)}`,{...body,revision},undefined,'PATCH')).json() as {revision:number;messages:Turn[]}
+ revision=res.revision
+ return res.messages
 }
 export async function stream(path:string,body:object,handler:(event:string,data:any)=>void,signal?:AbortSignal){
  await queue

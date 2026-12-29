@@ -1,34 +1,61 @@
-import {useEffect,useRef,useState} from 'react'
-import {Plus,Download,Upload,Trash2,Feather,Pencil,Star,ImagePlus,X} from 'lucide-react'
-import {createId,type Character} from '../domain/state'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Plus,Download,Upload,Trash2,Feather,Pencil,Star,ImagePlus,X,Check,Sparkles,Brain} from 'lucide-react'
+import {createId,type Character,type Person} from '../domain/state'
+import {characterTokens} from '../domain/context'
+import {defaultPersonaLabel} from '../i18n'
 import {useStudio} from '../studio'
 import {api,request} from '../api'
-import {Choice,Icon,Modal,Confirm,Portrait} from './Controls'
-import {tilt} from '../motion/choreography'
+import {Choice,Icon,Modal,Confirm,Portrait,type Option} from './Controls'
+import {abbreviated} from './Inspector'
+import {bloom,ritualEntrance,tilt} from '../motion/choreography'
 export function PickCharacter(){
- const {t,s,newChat,navigate}=useStudio()
- return <Modal title={t('chooseCharacter')}>{s.characters.map(p=><button key={p.id} className="pick" onClick={()=>newChat(p.id)}><Portrait person={p}/>{p.name}</button>)}<button className="link" onClick={()=>navigate('characters')}><Plus/>{t('characters')}</button></Modal>
-}
-function Editor({initial,persona}:{initial:Character;persona:boolean}){
- const {t,update,error,show}=useStudio()
- const [draft,set]=useState(initial)
- const file=useRef<HTMLInputElement>(null)
- const fields=persona?['description'] as const:['description','personality','behavior','scenario','mes_example','first_mes','system_prompt','post_history_instructions'] as const
- const greetings=draft.alternate_greetings??[]
- const patch=(changes:Partial<Character>)=>set(x=>({...x,...changes}))
- function save(){
- update(d=>{
- const list=persona?d.personas:d.characters
- const i=list.findIndex(p=>p.id===draft.id)
- if(i===-1)list.push(draft);else list[i]=draft
- })
- show(null)
+ const {t,s,c,model,newChat,navigate,show}=useStudio()
+ const [selected,pick]=useState(s.characters[0]?.id??'')
+ const [title,setTitle]=useState('')
+ const [personaChoice,setPersonaChoice]=useState('')
+ const [greetingIdx,setGreetingIdx]=useState(0)
+ const root=useRef<HTMLDivElement>(null),cta=useRef<HTMLButtonElement>(null)
+ const activeChar=s.characters.find(x=>x.id===selected)??s.characters[0]
+ const greetings=activeChar?[activeChar.first_mes,...(activeChar.alternate_greetings??[])].filter((g):g is string=>Boolean(g)):[]
+ useLayoutEffect(()=>ritualEntrance(root.current),[])
+ useEffect(()=>{setGreetingIdx(0)},[selected])
+ const defLabel=defaultPersonaLabel(s.personas,s.defaultPersona,t)
+ const personaOptions:Option[]=[['',defLabel],['none',t('none')],...s.personas.map(p=>[p.id,p.name+(p.title?' · '+p.title:'')] as Option)]
+ const mode=c?.mode??s.mode
+ async function begin(){
+ if(!activeChar)return
+ await bloom(cta.current)
+ newChat(activeChar.id,{title:title.trim()||undefined,persona:personaChoice==='none'?'':personaChoice,personaNone:personaChoice==='none',greetingIndex:greetingIdx})
  }
- return <Modal title={initial.name||t('create')}><div className="inline"><Portrait person={draft}/><input ref={file} type="file" accept="image/*" hidden onChange={async e=>{try{if(e.target.files?.[0])patch({avatar:await api('upload',e.target.files[0])})}catch(e){error(e)}}}/><button onClick={()=>file.current?.click()}><ImagePlus/>{t('portrait')}</button></div>
- <label>{t('name')}<input value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
- {fields.map(k=><label key={k}>{t(k)}<textarea rows={3} value={draft[k]??''} onChange={e=>patch({[k]:e.target.value})}/></label>)}
- {!persona&&<><h3>{t('alternate_greetings')}</h3>{greetings.map((g,i)=><div className="inline" key={i}><textarea value={g} onChange={e=>patch({alternate_greetings:greetings.map((x,j)=>i===j?e.target.value:x)})}/><Icon title={t('remove')} onClick={()=>patch({alternate_greetings:greetings.filter((_,j)=>i!==j)})}><X/></Icon></div>)}<button onClick={()=>patch({alternate_greetings:[...greetings,'']})}><Plus/>{t('add')}</button></>}
- <footer><button className="primary" disabled={!draft.name.trim()} onClick={save}>{t('save')}</button></footer></Modal>
+ return <Modal className="ritualModal" title={t('forgeChronicle')} footer={<><button type="button" onClick={()=>show(null)}>{t('cancel')}</button><button ref={cta} type="button" className="primary ritualCta" disabled={!activeChar} onClick={()=>void begin()}>{t('beginChronicle')}</button></>}>
+ <div className="ritual" ref={root}>
+ <div className="ritualCrest" aria-hidden="true">
+ <svg viewBox="0 0 420 26" fill="none">
+ <path className="crestLine" d="M8 13H172M248 13H412" stroke="var(--line)" strokeWidth="1"/>
+ <path className="crestLine" d="M188 13L210 3L232 13L210 23Z" stroke="var(--gold)" strokeWidth="1.1"/>
+ <circle cx="210" cy="13" r="2.5" fill="var(--purple)"/>
+ <circle cx="176" cy="13" r="1.4" fill="var(--gold)"/>
+ <circle cx="244" cy="13" r="1.4" fill="var(--gold)"/>
+ </svg>
+ </div>
+ {s.characters.length?<div className="ritualGrid">{s.characters.map(p=>{
+ const isSel=p.id===activeChar?.id
+ return <button type="button" key={p.id} className={'ritualCard'+(isSel?' active':'')} aria-pressed={isSel} onClick={()=>pick(p.id)}>
+ <div className="ritualCover"><img alt={p.name} src={p.avatar||'/mark.svg'}/>{isSel&&<span className="ritualCheck"><Check/></span>}</div>
+ <div className="ritualMeta"><b>{p.name}</b><small>{p.tagline||p.description}</small></div>
+ </button>
+ })}</div>:<div className="emptyState"><p>{t('empty')}</p><button type="button" className="link" onClick={()=>navigate('characters')}><Plus/>{t('characters')}</button></div>}
+ {greetings.length>1&&<div className="ritualGreetings">
+ <span className="ritualLabel"><Sparkles/>{t('openingGreeting')}</span>
+ <div className="greetingTabs">{greetings.map((_,i)=><button key={i} type="button" className={greetingIdx===i?'hot':''} aria-pressed={greetingIdx===i} onClick={()=>setGreetingIdx(i)}>{t('first_mes')} {i+1}</button>)}</div>
+ <p className="greetingSnippet">{greetings[greetingIdx]}</p>
+ </div>}
+ <div className="ritualFields">
+ <label>{t('chronicleTitle')}<input value={title} placeholder={activeChar?.name||t('title')} onChange={e=>setTitle(e.target.value)}/></label>
+ <Choice label={t('persona')} value={personaChoice} options={personaOptions} onChange={setPersonaChoice}/>
+ </div>
+ <div className="ritualReadout"><Brain/><span>{t('startingModel')}:</span><strong>{model.id?model.id.split('/').pop():t('select')}</strong><small>{abbreviated(model.contextLength)}</small><small>{t(mode)}</small></div>
+ </div></Modal>
 }
 function Export({character}:{character:Character}){
  const {t,error,show}=useStudio()
@@ -40,17 +67,151 @@ function Export({character}:{character:Character}){
  setTimeout(()=>URL.revokeObjectURL(a.href),1000);show(null)
  }catch(e){error(e)}
  }
- return <Modal title={t('export')}><Choice label="CharaCard" value={v} options={[[ '',t('original')],['1','V1'],['2','V2'],['3','V3']]} onChange={set}/><footer>{['json','png'].map(f=><button key={f} onClick={()=>download(f)}><Download/>{f.toUpperCase()}</button>)}</footer></Modal>
+ return <Modal title={t('export')} footer={<>{['json','png'].map(f=><button key={f} onClick={()=>download(f)}><Download/>{f.toUpperCase()}</button>)}</>}><Choice label="CharaCard" value={v} options={[[ '',t('original')],['1','V1'],['2','V2'],['3','V3']]} onChange={set}/></Modal>
+}
+type CharTab='identity'|'psyche'|'world'|'prompt'
+function CharacterStudio({initial}:{initial:Character}){
+ const {t,s,update,error,show}=useStudio()
+ const [draft,set]=useState<Character>({...initial,tags:initial.tags??[],alternate_greetings:initial.alternate_greetings??[]})
+ const [tab,setTab]=useState<CharTab>('identity')
+ const [tagInput,setTagInput]=useState('')
+ const portraitInput=useRef<HTMLInputElement>(null),cardInput=useRef<HTMLInputElement>(null)
+ const patch=(changes:Partial<Character>)=>set(x=>({...x,...changes}))
+ const greetings=draft.alternate_greetings??[]
+ const tags=draft.tags??[]
+ const tok=characterTokens(draft)
+ function addTag(){
+ const clean=tagInput.trim()
+ if(!clean||tags.includes(clean)){setTagInput('');return}
+ patch({tags:[...tags,clean]});setTagInput('')
+ }
+ function save(){
+ update(d=>{
+ const i=d.characters.findIndex(p=>p.id===draft.id)
+ if(i===-1)d.characters.push(draft);else d.characters[i]=draft
+ })
+ show(null)
+ }
+ const tabs:Array<[CharTab,string]>=[['identity',t('tabIdentity')],['psyche',t('tabPsyche')],['world',t('tabWorld')],['prompt',t('tabPrompt')]]
+ return <Modal className="studioModal charStudio" title={draft.name||t('characterStudio')} footer={<><span className="tokenBadge">{t('estimatedTokens')}: <strong>{tok.toLocaleString(s.language)}</strong></span><button type="button" onClick={()=>show(null)}>{t('cancel')}</button><button type="button" className="primary" disabled={!draft.name.trim()} onClick={save}>{t('save')}</button></>}>
+ <div className="studioGrid">
+ <div className="studioSide">
+ <span className="sideCaption">{t('livePreview')}</span>
+ <div className="card previewCard">
+ <div className="cover"><img alt={draft.name||t('name')} src={draft.avatar||'/mark.svg'}/></div>
+ <div className="details">
+ <h2>{draft.name||t('name')}</h2>
+ <p>{draft.tagline||draft.description||t('empty')}</p>
+ {!!tags.length&&<div className="tagList">{tags.map(tg=><span className="tagChip" key={tg}>{tg}</span>)}</div>}
+ </div>
+ </div>
+ <input ref={portraitInput} type="file" accept="image/*" hidden onChange={async e=>{try{if(e.target.files?.[0])patch({avatar:await api('upload',e.target.files[0])})}catch(e){error(e)}}}/>
+ <button type="button" className="fullBtn" onClick={()=>portraitInput.current?.click()}><ImagePlus/>{t('portrait')}</button>
+ <div className="tagEditor">
+ <label>{t('tags')}<div className="inline"><input value={tagInput} placeholder={t('addTag')} onChange={e=>setTagInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addTag()}}}/><button type="button" disabled={!tagInput.trim()} onClick={addTag}><Plus/></button></div></label>
+ {!!tags.length&&<div className="tagList">{tags.map(tg=><span className="tagChip" key={tg}>{tg}<button type="button" aria-label={t('remove')} onClick={()=>patch({tags:tags.filter(x=>x!==tg)})}><X/></button></span>)}</div>}
+ </div>
+ <div className="cardIo">
+ <input ref={cardInput} type="file" accept=".png,.json" hidden onChange={async e=>{
+ const f=e.target.files?.[0];e.target.value=''
+ if(f)try{const imported=await api('card',f);set({...imported,id:draft.id,tags:imported.tags??[],alternate_greetings:imported.alternate_greetings??[]})}catch(e){error(e)}
+ }}/>
+ <button type="button" onClick={()=>cardInput.current?.click()}><Upload/>{t('import')}</button>
+ <button type="button" disabled={!draft.name.trim()} onClick={()=>show(<Export character={draft}/>)}><Download/>{t('export')}</button>
+ </div>
+ </div>
+ <div className="studioMain">
+ <div className="studioTabs" role="tablist">{tabs.map(([k,lbl])=><button key={k} type="button" role="tab" aria-selected={tab===k} onClick={()=>setTab(k)}>{lbl}</button>)}</div>
+ <div className="studioPane" role="tabpanel">
+ {tab==='identity'&&<>
+ <label>{t('name')}<input value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
+ <label>{t('tagline')}<input value={draft.tagline??''} onChange={e=>patch({tagline:e.target.value})}/></label>
+ <label>{t('description')}<textarea rows={4} value={draft.description} onChange={e=>patch({description:e.target.value})}/></label>
+ <label>{t('backstory')}<textarea rows={5} value={draft.backstory??''} onChange={e=>patch({backstory:e.target.value})}/></label>
+ </>}
+ {tab==='psyche'&&<>
+ <label>{t('personality')}<textarea rows={3} value={draft.personality??''} onChange={e=>patch({personality:e.target.value})}/></label>
+ <label>{t('behavior')}<textarea rows={3} value={draft.behavior??''} onChange={e=>patch({behavior:e.target.value})}/></label>
+ <label>{t('speechStyle')}<textarea rows={3} value={draft.speechStyle??''} onChange={e=>patch({speechStyle:e.target.value})}/></label>
+ <div className="twoCol">
+ <label>{t('likes')}<textarea rows={3} value={draft.likes??''} onChange={e=>patch({likes:e.target.value})}/></label>
+ <label>{t('dislikes')}<textarea rows={3} value={draft.dislikes??''} onChange={e=>patch({dislikes:e.target.value})}/></label>
+ </div>
+ </>}
+ {tab==='world'&&<>
+ <label>{t('scenario')}<textarea rows={3} value={draft.scenario??''} onChange={e=>patch({scenario:e.target.value})}/></label>
+ <label>{t('first_mes')}<textarea rows={4} value={draft.first_mes??''} onChange={e=>patch({first_mes:e.target.value})}/></label>
+ <div className="altGreetings">
+ <div className="inline"><h3>{t('alternate_greetings')}</h3><button type="button" onClick={()=>patch({alternate_greetings:[...greetings,'']})}><Plus/>{t('add')}</button></div>
+ {greetings.map((g,i)=><div className="inline" key={i}><textarea rows={2} value={g} onChange={e=>patch({alternate_greetings:greetings.map((x,j)=>i===j?e.target.value:x)})}/><Icon title={t('remove')} onClick={()=>patch({alternate_greetings:greetings.filter((_,j)=>i!==j)})}><X/></Icon></div>)}
+ </div>
+ <label>{t('mes_example')}<textarea rows={4} value={draft.mes_example??''} onChange={e=>patch({mes_example:e.target.value})}/></label>
+ </>}
+ {tab==='prompt'&&<>
+ <div className="tokenSummary"><span>{t('estimatedTokens')}</span><strong>{tok.toLocaleString(s.language)} {t('tokens')}</strong></div>
+ <label>{t('system_prompt')}<textarea rows={5} value={draft.system_prompt??''} onChange={e=>patch({system_prompt:e.target.value})}/></label>
+ <label>{t('post_history_instructions')}<textarea rows={5} value={draft.post_history_instructions??''} onChange={e=>patch({post_history_instructions:e.target.value})}/></label>
+ </>}
+ </div>
+ </div>
+ </div></Modal>
+}
+function PersonaEditor({initial}:{initial:Person}){
+ const {t,s,update,error,show}=useStudio()
+ const [draft,set]=useState<Person>(initial)
+ const [isDef,setIsDef]=useState(s.defaultPersona===initial.id)
+ const file=useRef<HTMLInputElement>(null)
+ const patch=(changes:Partial<Person>)=>set(x=>({...x,...changes}))
+ function save(){
+ update(d=>{
+ const i=d.personas.findIndex(p=>p.id===draft.id)
+ if(i===-1)d.personas.push(draft);else d.personas[i]=draft
+ if(isDef)d.defaultPersona=draft.id
+ else if(d.defaultPersona===draft.id)d.defaultPersona=''
+ })
+ show(null)
+ }
+ return <Modal className="studioModal personaStudio" title={draft.name||t('personaEditor')} footer={<><button type="button" onClick={()=>show(null)}>{t('cancel')}</button><button type="button" className="primary" disabled={!draft.name.trim()} onClick={save}>{t('save')}</button></>}>
+ <div className="studioGrid">
+ <div className="studioSide">
+ <div className="personaPreview">
+ <Portrait person={draft}/>
+ <div><h3>{draft.name||t('name')}</h3>{draft.title&&<p className="epithet">{draft.title}</p>}{draft.pronouns&&<small className="pill">{draft.pronouns}</small>}</div>
+ </div>
+ <input ref={file} type="file" accept="image/*" hidden onChange={async e=>{try{if(e.target.files?.[0])patch({avatar:await api('upload',e.target.files[0])})}catch(e){error(e)}}}/>
+ <button type="button" className="fullBtn" onClick={()=>file.current?.click()}><ImagePlus/>{t('portrait')}</button>
+ <label>{t('name')}<input value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
+ <label>{t('epithet')}<input value={draft.title??''} onChange={e=>patch({title:e.target.value})}/></label>
+ <label>{t('pronouns')}<input value={draft.pronouns??''} onChange={e=>patch({pronouns:e.target.value})}/></label>
+ <label className="check defaultToggle"><input type="checkbox" checked={isDef} onChange={e=>setIsDef(e.target.checked)}/>{t('setAsDefault')}</label>
+ </div>
+ <div className="studioMain">
+ <label>{t('description')}<textarea rows={3} value={draft.description} onChange={e=>patch({description:e.target.value})}/></label>
+ <label>{t('appearance')}<textarea rows={3} value={draft.appearance??''} onChange={e=>patch({appearance:e.target.value})}/></label>
+ <div className="twoCol">
+ <label>{t('personality')}<textarea rows={3} value={draft.personality??''} onChange={e=>patch({personality:e.target.value})}/></label>
+ <label>{t('speechStyle')}<textarea rows={3} value={draft.speechStyle??''} onChange={e=>patch({speechStyle:e.target.value})}/></label>
+ </div>
+ <label>{t('backstory')}<textarea rows={3} value={draft.backstory??''} onChange={e=>patch({backstory:e.target.value})}/></label>
+ <label>{t('notes')}<textarea rows={3} value={draft.notes??''} onChange={e=>patch({notes:e.target.value})}/></label>
+ </div>
+ </div></Modal>
 }
 function Card({p,persona}:{p:Character;persona:boolean}){
  const {t,s,update,show,newChat}=useStudio()
  const ref=useRef<HTMLDivElement>(null)
  useEffect(()=>tilt(ref.current!),[])
  const favorite=s.defaultPersona===p.id
+ const tags=persona?[]:p.tags??[]
  return <div className="card"><div className="cover" ref={ref}><img alt={p.name} src={p.avatar||'/mark.svg'}/></div>
- <div className="details"><h2>{p.name}</h2><p>{p.description}</p></div>
+ <div className="details">
+ <div className="cardHead"><h2>{p.name}</h2>{persona&&p.pronouns&&<small className="pill">{p.pronouns}</small>}</div>
+ {persona&&p.title&&<small className="cardSub">{p.title}</small>}
+ <p>{(!persona&&p.tagline)||p.description}</p>
+ {!!tags.length&&<div className="tagList">{tags.slice(0,4).map(tg=><span className="tagChip" key={tg}>{tg}</span>)}</div>}
+ </div>
  <footer>{persona?<button className={favorite?'link':''} onClick={()=>update(d=>{d.defaultPersona=favorite?'':p.id})}><Star fill={favorite?'currentColor':'none'}/>{t('default')}</button>:<button className="link" onClick={()=>newChat(p.id)}><Feather/>{t('newChat')}</button>}
- <Icon title={t('edit')} onClick={()=>show(<Editor initial={p} persona={persona}/>)}><Pencil/></Icon>
+ <Icon data-action="edit" title={t('edit')} onClick={()=>show(persona?<PersonaEditor initial={p}/>:<CharacterStudio initial={p}/>)}><Pencil/></Icon>
  {!persona&&<Icon title={t('export')} onClick={()=>show(<Export character={p}/>)}><Download/></Icon>}
  <Icon title={t('remove')} onClick={()=>show(<Confirm detail={persona?undefined:'cascade'} action={()=>update(d=>{
  if(persona){d.personas=d.personas.filter(x=>x.id!==p.id);if(favorite)d.defaultPersona='';for(const c of d.chats)if(c.persona===p.id)c.persona=''}
@@ -63,9 +224,9 @@ export function CodexActions(){
  return <div className="toolbar">
  {!persona&&<><input type="file" hidden ref={file} accept=".png,.json" onChange={async e=>{
  const f=e.target.files?.[0];e.target.value=''
- if(f)try{show(<Editor initial={await api('card',f)} persona={false}/>)}catch(e){error(e)}
+ if(f)try{show(<CharacterStudio initial={await api('card',f)}/>)}catch(e){error(e)}
  }}/><button onClick={()=>file.current?.click()}><Upload/>{t('import')}</button></>}
- <button className="primary" onClick={()=>show(<Editor initial={{id:createId(),name:'',description:''}} persona={persona}/>)}><Plus/>{t('create')}</button></div>
+ <button className="primary" data-action="create" onClick={()=>show(persona?<PersonaEditor initial={{id:createId(),name:'',description:''}}/>:<CharacterStudio initial={{id:createId(),name:'',description:''}}/>)}><Plus/>{t('create')}</button></div>
 }
 export function Codex(){
  const {s,view}=useStudio()

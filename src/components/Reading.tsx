@@ -1,5 +1,5 @@
 import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {ChevronDown,ChevronLeft,ChevronRight,Copy,Edit3,RefreshCw,Trash2,ImagePlus,SendHorizontal,Square,Brain,Eye,PanelRight,PanelLeft,FileText,X,Sparkles} from 'lucide-react'
+import {ChevronDown,ChevronLeft,ChevronRight,Copy,Edit3,RefreshCw,Trash2,ImagePlus,SendHorizontal,Square,Brain,Eye,PanelRight,PanelLeft,FileText,X,Sparkles,Download} from 'lucide-react'
 import {Marked} from 'marked'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/core'
@@ -8,7 +8,7 @@ import python from 'highlight.js/lib/languages/python'
 import json from 'highlight.js/lib/languages/json'
 import 'highlight.js/styles/atom-one-dark.css'
 import {useStudio} from '../studio'
-import {api} from '../api'
+import {api,stream} from '../api'
 import {identity,version,type Version,type Turn} from '../domain/state'
 import {Icon,Modal,Confirm,Portrait} from './Controls'
 import {abbreviated,Preview,ModeSelect} from './Inspector'
@@ -38,13 +38,39 @@ function Veil({value,live}:{value:Version;live:boolean}){
  return <div className="veil"><button aria-expanded={open} onClick={()=>toggle(!open)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path ref={path} d="M12 1 21 12 12 23 3 12Z M12 5 15 12 12 19 9 12Z M1 12H23"/></svg>{live?t('thinking'):t('veil')}<small>{value.seconds??elapsed}{t('seconds')}</small><ChevronDown/></button><div ref={body} aria-hidden={!open}><p>{value.thought||'…'}</p></div></div>
 }
 function Edit({turn}:{turn:Turn}){
- const {t,c,show,patch}=useStudio()
+ const {t,show,editMessage,pending}=useStudio()
  const [text,set]=useState(version(turn).text)
- return <Modal title={t('edit')}><textarea autoFocus value={text} rows={8} onChange={e=>set(e.target.value)}/><footer><button className="primary" onClick={()=>{
- const messages=structuredClone(c.messages)
- version(messages.find(x=>x.id===turn.id)!).text=text
- patch({messages});show(null)
- }}>{t('save')}</button></footer></Modal>
+ const isUser=turn.role==='user'
+ return <Modal title={t('edit')} footer={<>
+ <button type="button" onClick={()=>show(null)}>{t('cancel')}</button>
+ <button type="button" className={isUser?'':'primary'} disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,false)}}>{t('save')}</button>
+ {isUser&&<button type="button" className="primary" disabled={!!pending} onClick={()=>{show(null);void editMessage(turn.id,text,true)}}><RefreshCw/>{t('saveAndRegen')}</button>}
+ </>}><textarea autoFocus value={text} rows={8} onChange={e=>set(e.target.value)}/></Modal>
+}
+function MoondreamConsent({text,images,onContinue}:{text:string;images:string[];onContinue:(withImages:boolean)=>void}){
+ const {t,show,setSnapshot,error}=useStudio()
+ const [pulling,setPulling]=useState(false),[percent,setPercent]=useState(0),[status,setStatus]=useState('')
+ const acRef=useRef<AbortController|null>(null)
+ async function downloadNow(){
+ const ac=new AbortController();acRef.current=ac
+ setPulling(true);setPercent(0);setStatus(t('loading'))
+ try{
+ await stream('pull',{tag:'moondream'},(event,data)=>{
+ if(event==='progress'){setPercent(data.percent??0);setStatus(data.status||t('loading'))}
+ if(event==='catalog')setSnapshot(x=>({...x,catalog:data.catalog,version:data.version||x.version}))
+ },ac.signal)
+ show(null);onContinue(true)
+ }catch(e){error(e);setPulling(false)}
+ finally{acRef.current=null}
+ }
+ return <Modal title={t('moondreamMissingTitle')} footer={pulling?<button type="button" onClick={()=>{acRef.current?.abort();setPulling(false)}}>{t('cancel')}</button>:<>
+ <button type="button" onClick={()=>show(null)}>{t('cancel')}</button>
+ {text.trim()&&<button type="button" onClick={()=>{show(null);onContinue(false)}}>{t('sendWithoutCaption')}</button>}
+ <button type="button" className="primary" onClick={()=>void downloadNow()}><Download/>{t('downloadMoondreamNow')}</button>
+ </>}>
+ <p>{t('moondreamMissingBody')}</p>
+ {pulling&&<div className="pullProgress"><div className="progressTrack"><div className="progressFill" style={{width:percent+'%'}}/></div><small>{status} · {percent}%</small></div>}
+ </Modal>
 }
 function Images({images,remove}:{images?:string[];remove?:(i:number)=>void}){
  const {t,show}=useStudio()
@@ -79,13 +105,22 @@ function Message({turn,live=false}:{turn:Turn;live?:boolean}){
  </div></article>
 }
 function Composer(){
- const {t,s,c,model,send,stop,pending,error}=useStudio()
+ const {t,s,c,model,snapshot,show,send,stop,pending,error}=useStudio()
  const [text,set]=useState(''),[images,setImages]=useState<string[]>([]),[loading,wait]=useState(false)
  const input=useRef<HTMLInputElement>(null),area=useRef<HTMLTextAreaElement>(null)
  useLayoutEffect(()=>{const el=area.current!;el.style.height='auto';el.style.height=Math.min(el.scrollHeight,160)+'px'},[text])
+ function dispatch(msgText:string,msgImages:string[]){
+ void send(msgText,msgImages);set('');setImages([])
+ }
  function submit(){
  if((!text.trim()&&!images.length)||pending||loading||!c.model)return
- void send(text,images);set('');setImages([])
+ const installed=snapshot.catalog.Ollama.some(m=>m.id.split(':')[0]==='moondream')
+ if(images.length&&!model.supportsVision&&s.caption&&!installed){
+ const snapText=text,snapImages=[...images]
+ show(<MoondreamConsent text={snapText} images={snapImages} onContinue={withImages=>dispatch(snapText,withImages?snapImages:[])}/>)
+ return
+ }
+ dispatch(text,images)
  }
  async function upload(files:File[]){
  wait(true)

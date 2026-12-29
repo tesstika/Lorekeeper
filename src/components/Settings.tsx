@@ -1,12 +1,13 @@
-import {useState} from 'react'
-import {RefreshCw,KeyRound,Globe,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2} from 'lucide-react'
+import {useRef,useState} from 'react'
+import {RefreshCw,KeyRound,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2,Palette} from 'lucide-react'
 import {useStudio} from '../studio'
 import {api,flush,stream} from '../api'
 import {ambience,createId,defaults,type Preset,type State} from '../domain/state'
+import {themeCatalog,themeIds} from '../domain/themes'
 import {efforts,providers,type Provider,type Mode,type Override} from '../domain/capabilities'
-import {Choice,Range,Icon,Modal,Confirm,type Option} from './Controls'
+import {Choice,Range,Icon,Modal,Confirm} from './Controls'
 import {modelOptions} from './Inspector'
-import {modelCount} from '../i18n'
+import {modelCount,type Key} from '../i18n'
 const curated=['hf.co/BeaverAI/Rocinante-XL-16B-v1b-GGUF:Q4_K_M','hf.co/jwhisenhunt/Cydonia-24B-v4.3-absolute-heresy-Q4_K_M-GGUF','hf.co/Bluerosesbutterfly/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed.i1-Q4_K_M','qwen3:8b','moondream']
 function ProviderPanel({p}:{p:Provider}){
  const {t,s,snapshot,setSnapshot,error,setNotice}=useStudio()
@@ -53,26 +54,52 @@ function Overrides(){
 function PresetForm({initial}:{initial:Preset}){
  const {t,show,update}=useStudio()
  const [p,set]=useState(initial)
- return <Modal title={t('preset')}><label>{t('name')}<input value={p.name} onChange={e=>set({...p,name:e.target.value})}/></label>
+ return <Modal title={t('preset')} footer={<><button type="button" onClick={()=>show(null)}>{t('cancel')}</button><button type="button" className="primary" disabled={!p.name.trim()||p.maxTokens<1} onClick={()=>{update(d=>{const i=d.presets.findIndex(x=>x.id===p.id);if(i<0)d.presets.push(p);else d.presets[i]=p});show(null)}}>{t('save')}</button></>}>
+ <label>{t('name')}<input value={p.name} onChange={e=>set({...p,name:e.target.value})}/></label>
  {(['temperature','maxTokens','topP','topK','frequency','presence','repeat'] as const).map(k=><label key={k}>{t(k)}<input type="number" value={p[k]} step={k==='topK'||k==='maxTokens'?1:.01} onChange={e=>set({...p,[k]:+e.target.value})}/></label>)}
  <label>{t('stops')}<textarea value={p.stop} onChange={e=>set({...p,stop:e.target.value})}/></label>
- <footer><button className="primary" disabled={!p.name.trim()||p.maxTokens<1} onClick={()=>{update(d=>{const i=d.presets.findIndex(x=>x.id===p.id);if(i<0)d.presets.push(p);else d.presets[i]=p});show(null)}}>{t('save')}</button></footer></Modal>
+ </Modal>
 }
 export function Language({compact=false}){
  const {t,s,update}=useStudio()
  return <Choice compact={compact} label={t('language')} value={s.language} options={ [['en','English'],['ru','Русский']] } onChange={v=>update(d=>{d.language=v as State['language']})}/>
 }
 export function Settings(){
- const {t,s,snapshot,update,show,error}=useStudio()
+ const {t,s,theme,snapshot,setSnapshot,update,show,error,setNotice}=useStudio()
+ const [mdPulling,setMdPulling]=useState(false),[mdPercent,setMdPercent]=useState(0),[mdStatus,setMdStatus]=useState('')
+ const mdAbort=useRef<AbortController|null>(null)
  const patch=(changes:Partial<State>)=>update(d=>Object.assign(d,changes))
  const options:Mode[]=['auto','off','on',...efforts,'budget']
  async function importOld(){
- try{await flush();const count=await api('import/lorekeeper-old',{});show(<Modal title={t('importOld')}><p>{t('imported')} · {count}</p><footer><button className="primary" onClick={()=>location.reload()}>{t('ready')}</button></footer></Modal>)}catch(e){error(e)}
+ try{await flush();const count=await api('import/lorekeeper-old',{});show(<Modal title={t('importOld')} footer={<button className="primary" onClick={()=>location.reload()}>{t('ready')}</button>}><p>{t('imported')} · {count}</p></Modal>)}catch(e){error(e)}
+ }
+ async function downloadMoondream(){
+ const ac=new AbortController();mdAbort.current=ac
+ setMdPulling(true);setMdPercent(0);setMdStatus(t('loading'))
+ try{
+ await stream('pull',{tag:'moondream'},(event,data)=>{
+ if(event==='progress'){setMdPercent(data.percent??0);setMdStatus(data.status||t('loading'))}
+ if(event==='catalog')setSnapshot(x=>({...x,catalog:data.catalog,version:data.version||x.version}))
+ },ac.signal)
+ setNotice(t('installed'))
+ }catch(e){error(e)}
+ finally{mdAbort.current=null;setMdPulling(false)}
  }
  const installed=snapshot.catalog.Ollama.some(m=>m.id.split(':')[0]==='moondream')
  return <div className="settings"><div>
  <section className="section"><h2><Monitor/>{t('display')}</h2>
- <Language/><Choice label={t('ambience')} value={s.ambience} options={ambience.map(v=>[v,t(v)])} onChange={v=>patch({ambience:v as State['ambience']})}/>
+ <Language/>
+ <div className="field"><span><Palette className="miniIcon"/>{t('theme')}</span>
+ <div className="themeGrid" role="radiogroup" aria-label={t('theme')}>
+ {themeIds.map(id=>{
+ const meta=themeCatalog[id],active=theme===id
+ return <button key={id} type="button" role="radio" aria-checked={active} data-theme-pick={id} className={'themeSwatch'+(active?' active':'')} onClick={()=>patch({theme:id})}>
+ <span className="swatchDots">{meta.swatches.map((hex,i)=><i key={i} style={{background:hex}}/>)}</span>
+ <span className="swatchName">{t(('theme_'+id) as Key)}</span>
+ </button>
+ })}
+ </div></div>
+ <Choice label={t('ambience')} value={s.ambience} options={ambience.map(v=>[v,t(v)])} onChange={v=>patch({ambience:v as State['ambience']})}/>
  <Range label={t('intensity')} max={100} value={s.intensity} display={s.intensity+'%'} onChange={intensity=>patch({intensity})}/>
  <Range label={t('scale')} min={80} max={140} step={5} value={s.scale} display={s.scale+'%'} onChange={scale=>patch({scale})}/>
  <Choice label={t('shortcut')} value={s.ctrl?'Ctrl + Enter':'Enter'} options={['Enter','Ctrl + Enter']} onChange={v=>patch({ctrl:v!=='Enter'})}/></section>
@@ -81,7 +108,10 @@ export function Settings(){
  <Choice label={t('helper')} value={s.helper} options={snapshot.catalog.Ollama.filter(m=>m.supportsThinking).map(m=>m.id)} onChange={helper=>patch({helper})}/>
  <Overrides/></section>
  <section className="section"><h2><Image/>{t('caption')}</h2>
- <label className="check"><input type="checkbox" checked={s.caption} onChange={e=>patch({caption:e.target.checked})}/>Moondream2 · {t(installed?'installed':'notInstalled')}</label>
+ <div className="inline"><label className="check"><input type="checkbox" checked={s.caption} onChange={e=>patch({caption:e.target.checked})}/>Moondream2 · {t(installed?'installed':'notInstalled')}</label>
+ {!installed&&!mdPulling&&<button type="button" onClick={()=>void downloadMoondream()}><Download/>{t('downloadMoondream')}</button>}
+ {mdPulling&&<button type="button" onClick={()=>mdAbort.current?.abort()}>{t('cancel')}</button>}</div>
+ {mdPulling&&<div className="pullProgress"><div className="progressTrack"><div className="progressFill" style={{width:mdPercent+'%'}}/></div><small>{mdStatus} · {mdPercent}%</small></div>}
  <label>{t('captionPrompt')}<textarea value={s.captionPrompt} onChange={e=>patch({captionPrompt:e.target.value})}/></label></section></div>
  <div><section className="section"><h2><KeyRound/>{t('providers')}</h2>{providers.map(p=><ProviderPanel p={p} key={p}/>)}</section>
  <section className="section"><h2><SlidersHorizontal/>{t('presets')}</h2>{s.presets.map(p=><div className="presetRow inline" key={p.id}><span>{p.name}</span><Icon title={t('edit')} onClick={()=>show(<PresetForm initial={p}/>)}><Pencil/></Icon><Icon title={t('remove')} onClick={()=>show(<Confirm action={()=>update(d=>{d.presets=d.presets.filter(x=>x.id!==p.id);d.chats.forEach(c=>{if(c.preset===p.id)c.preset=''})})}/>)}><Trash2/></Icon></div>)}

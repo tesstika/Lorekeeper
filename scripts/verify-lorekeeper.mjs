@@ -42,7 +42,7 @@ for(const name of ['chromium','camoufox']){
  async function shot(file){
  if(name!=='chromium')return
  await page.evaluate(()=>document.fonts.ready)
- await wait(640)
+ await wait(540)
  await page.screenshot({path:join(out,file+'.png')})
  }
  async function checkLayout(){
@@ -105,12 +105,25 @@ for(const name of ['chromium','camoufox']){
  await page.keyboard.press('Escape')
  if(width<1200){await click('[data-action="inspector"]');await wait(370)}
  assert.equal(await page.locator('.legend').count(),4)
+ const personaText=await page.locator('.inspector [role=combobox]').nth(2).innerText()
+ assert.match(personaText,lang==='en'?/Default \(Mira\)/:/По умолчанию \(Mira\)/)
  const offBtn=page.locator('.inspector .segments [data-mode="off"]')
  const autoBtn=page.locator('.inspector .segments [data-mode="auto"]')
  await offBtn.click()
  assert.equal(await offBtn.getAttribute('aria-pressed'),'true')
  await autoBtn.click()
  assert.equal(await autoBtn.getAttribute('aria-pressed'),'true')
+ if(width===390&&lang==='en'){
+ // Verify mobile model search portal stays opaque and does not close Inspector
+ const modelCombo=page.locator('.inspector [role=combobox]').nth(1)
+ await modelCombo.click();await wait(200)
+ assert.equal(await page.locator('[data-choice-portal="true"]').count(),1)
+ const searchBg=await page.locator('.optionsSearch').evaluate(el=>getComputedStyle(el).backgroundColor)
+ assert(!searchBg.includes('rgba(0, 0, 0, 0)')&&searchBg!=='transparent')
+ await page.locator('.optionsSearch input').fill('claude')
+ assert.equal(await page.locator('.studio.right').count(),1)
+ await page.keyboard.press('Escape')
+ }
  if(width===1440&&lang==='en'){
  const quickCombo=page.locator('.quick [role=combobox]')
  await quickCombo.click();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter')
@@ -124,13 +137,61 @@ for(const name of ['chromium','camoufox']){
  else await click('.caption')
  assert.equal(await page.locator('.options').count(),0)
  }
+ // Capture Magical New Chronicle Ritual modal
+ await click('[data-action="new-chronicle"]')
+ await page.waitForSelector('.ritualModal')
+ await checkLayout()
+ await shot('new-chronicle-ritual-1440')
+ await page.keyboard.press('Escape')
+ await wait(200)
  }
  if(width<1200){await click('.inspector header button');await wait(350)}
+ if(width===390&&lang==='en'){
+ // Verify mobile rail landscape never overlaps chronicle entries
+ await click('main header button:first-child');await wait(380)
+ const noOverlap=await page.evaluate(()=>{
+ const entries=document.querySelector('.entries').getBoundingClientRect()
+ const nocturne=document.querySelector('.nocturne').getBoundingClientRect()
+ return nocturne.top>=entries.bottom-1
+ })
+ assert.equal(noOverlap,true)
+ await page.keyboard.press('Escape');await wait(250)
+ }
  await nav('characters');await page.waitForSelector('.card')
  await checkLayout()
- if(width===1440&&lang==='en')await shot('characters-desktop-1440')
+ if(width===1440&&lang==='en'){
+ await shot('characters-desktop-1440')
+ // Open Character Studio and verify Save is fully visible (never clipped)
+ await click('.card [data-action="edit"]')
+ await page.waitForSelector('.charStudio')
+ await checkLayout()
+ const saveBox=await page.locator('.charStudio .modalFoot .primary').boundingBox()
+ assert(saveBox&&saveBox.y+saveBox.height<=900,'Character Studio Save button clipped!')
+ await shot('character-studio-1440')
+ await page.keyboard.press('Escape');await wait(200)
+ // Open Personas and capture Rich Persona Editor
+ await nav('personas');await page.waitForSelector('.card')
+ await click('.card [data-action="edit"]')
+ await page.waitForSelector('.personaStudio')
+ await checkLayout()
+ const pSave=await page.locator('.personaStudio .modalFoot .primary').boundingBox()
+ assert(pSave&&pSave.y+pSave.height<=900,'Persona Editor Save button clipped!')
+ await shot('persona-editor-1440')
+ await page.keyboard.press('Escape');await wait(200)
+ }
  await nav('settings');await page.waitForSelector('.settings');await checkLayout()
- if(width===1440&&lang==='en')await shot('settings-desktop-1440')
+ if(width===1440&&lang==='en'){
+ await shot('settings-desktop-1440')
+ // Switch to Gilded Grimoire dark palette, verify persistence & capture showcase, then restore obsidian
+ await click('[data-theme-pick="grimoire"]')
+ await page.waitForSelector('html[data-theme="grimoire"]')
+ assert.equal(await page.evaluate(()=>localStorage.getItem('lorekeeper:theme')),'grimoire')
+ await nav('chronicles')
+ await shot('theme-grimoire-1440')
+ await nav('settings')
+ await click('[data-theme-pick="obsidian"]')
+ await page.waitForSelector('html[data-theme="obsidian"]')
+ }
  if(width===390){
  await page.locator('.pageBody').evaluate(e=>e.scrollTop=e.scrollHeight)
  assert(await page.locator('.pageBody').evaluate(e=>e.scrollTop>0))

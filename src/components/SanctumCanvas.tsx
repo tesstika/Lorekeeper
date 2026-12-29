@@ -3,8 +3,9 @@ import {createTimeline,engine} from 'animejs'
 
 import {reduced} from '../motion/choreography'
 import type {State} from '../domain/state'
+import {themeCatalog,type Theme} from '../domain/themes'
 export type Phase='idle'|'thinking'|'streaming'
-export function SanctumCanvas({ambience,intensity,phase}:{ambience:State['ambience'];intensity:number;phase:Phase}){
+export function SanctumCanvas({ambience,intensity,phase,theme='obsidian'}:{ambience:State['ambience'];intensity:number;phase:Phase;theme?:Theme}){
  const ref=useRef<HTMLCanvasElement>(null)
  const react=useRef<(p:Phase)=>void>(()=>{})
  const current=useRef(phase);current.current=phase
@@ -28,7 +29,8 @@ export function SanctumCanvas({ambience,intensity,phase}:{ambience:State['ambien
  camera.position.z=6
  const resize=()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight,false)}
  resize();window.addEventListener('resize',resize)
- const color=ambience==='embers'?0xffbd73:0xcfafff
+ const pal=themeCatalog[theme]
+ const color=ambience==='embers'?pal.dust:pal.altDust
  const points=new Float32Array(360*3)
  for(let i=0;i<points.length;i+=3){points[i]=(Math.random()-.5)*17;points[i+1]=(Math.random()-.5)*10;points[i+2]=Math.random()*5-3}
  const geometry=new T.BufferGeometry()
@@ -49,7 +51,7 @@ export function SanctumCanvas({ambience,intensity,phase}:{ambience:State['ambien
  const ctx=texture.getContext('2d')!,gradient=ctx.createRadialGradient(64,64,0,64,64,64)
  gradient.addColorStop(0,'white');gradient.addColorStop(1,'transparent');ctx.fillStyle=gradient;ctx.fillRect(0,0,128,128)
  const map=new T.CanvasTexture(texture)
- const glows=[0xb066ff,0xff963f].map((c,i)=>{
+ const glows=[pal.glowA,pal.glowB].map((c,i)=>{
  const mat=new T.SpriteMaterial({map,color:c,transparent:true,opacity:.05,blending:T.AdditiveBlending})
  const light=new T.Sprite(mat);light.position.set(i?3:-3,i?-2:2,0);light.scale.setScalar(ambience==='nebula'?10:6);scene.add(light);return mat
  })
@@ -79,7 +81,7 @@ export function SanctumCanvas({ambience,intensity,phase}:{ambience:State['ambien
  }
  void boot();reduced.addEventListener('change',boot)
  return ()=>{disposed=true;reduced.removeEventListener('change',boot);clean()}
- },[ambience,intensity])
+ },[ambience,intensity,theme])
  useEffect(()=>react.current(phase),[phase])
  return <canvas aria-hidden ref={ref} id="sky"/>
 }
