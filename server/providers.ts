@@ -137,12 +137,12 @@ async function withImages(db:Storage,s:State,m:Model,msg:Message,signal:AbortSig
  }
  return {role:msg.role,content:[msg.content,...captions].join('\n')}
 }
-export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit:Emit){
+export async function generate(db:Storage,s:State,c:Chat,signal:AbortSignal,emit:Emit,build=prompt){
  let catalog=db.catalog()
- if(c.provider==='Ollama'&&!catalog.Ollama.some(m=>m.id===resolveInstalledOllamaTag(c.model,catalog.Ollama.map(x=>x.id))))catalog=(await refresh('Ollama',db)).catalog
+ if(c.provider==='Ollama'&&!catalog.Ollama.some(m=>m.id===resolveInstalledOllamaTag(c.model,catalog.Ollama.map(x=>x.id))))catalog=(await refresh('Ollama',db,signal)).catalog
  const m=lookup(c,catalog,s),local=m.provider==='Ollama',key=local?'':db.key(m.provider)
  if(!local&&!key)throw Error('needKey')
- const plan=prompt(s,c,m)
+ const plan=build(s,c,m)
  if(plan.overflow)throw Error('overflow')
  let msgs=plan.messages
  if(!m.supportsThinking&&c.stepped){

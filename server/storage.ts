@@ -1,5 +1,5 @@
 import {DatabaseSync} from 'node:sqlite'
-import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto'
+import {createCipheriv,createDecipheriv,randomBytes,createHmac} from 'node:crypto'
 import {mkdirSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import sharp from 'sharp'
@@ -28,8 +28,28 @@ export class Storage {
  this.master=readFileSync(file)
  this.db=new DatabaseSync(join(dir,'lorekeeper.sqlite'))
  this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS records(k TEXT PRIMARY KEY, v TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0)')
+ this.db.exec(`
+ CREATE TABLE IF NOT EXISTS lobbies(
+ id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, title TEXT NOT NULL, scenario TEXT NOT NULL,
+ maxParticipants INTEGER NOT NULL CHECK(maxParticipants BETWEEN 3 AND 5), turnMode TEXT NOT NULL,
+ autoReply INTEGER DEFAULT 0, locked INTEGER DEFAULT 0, status TEXT DEFAULT 'active', hostMemberId TEXT NOT NULL,
+ createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS lobby_members(
+ id TEXT PRIMARY KEY, lobbyId TEXT NOT NULL REFERENCES lobbies(id),kind TEXT NOT NULL,role TEXT NOT NULL,
+ name TEXT NOT NULL,title TEXT,pronouns TEXT,appearance TEXT,avatar TEXT,characterId TEXT,provider TEXT,
+ model TEXT,thinkingMode TEXT,budget INTEGER,note TEXT,card TEXT,tokenHash TEXT,seatOrder INTEGER,joinedAt INTEGER,
+ UNIQUE(lobbyId,seatOrder)
+ );
+ CREATE TABLE IF NOT EXISTS lobby_messages(
+ id TEXT PRIMARY KEY,lobbyId TEXT NOT NULL REFERENCES lobbies(id),memberId TEXT NOT NULL,senderName TEXT,
+ senderKind TEXT,senderAvatar TEXT,text TEXT,thought TEXT,model TEXT,reasoningHidden INTEGER,createdAt INTEGER,editedAt INTEGER
+ );
+ CREATE INDEX IF NOT EXISTS messages_by_room ON lobby_messages(lobbyId,createdAt);
+ `)
  if(!this.db.prepare('select 1 from records limit 1').get())this.put('studio',seed())
  }
+ ownerSession(){return createHmac('sha256',this.master).update('studio-owner-v1').digest('hex')}
  get(k:string){const row=this.db.prepare('SELECT v FROM records WHERE k=?').get(k);return row?JSON.parse(String(row.v)):undefined}
  put(k:string,v:unknown){this.db.prepare('INSERT INTO records(k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v,rev=rev+1').run(k,JSON.stringify(v))}
  snapshot(){const row=this.db.prepare("SELECT v,rev FROM records WHERE k='studio'").get()!;return {state:JSON.parse(String(row.v)) as State,revision:Number(row.rev)}}

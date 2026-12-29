@@ -1,3 +1,4 @@
+import {verifyGroup,ambientTimers} from './verify-group.mjs'
 import {chromium} from 'playwright'
 import {firefox} from 'camoufox-driver'
 import {globSync,mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs'
@@ -24,7 +25,7 @@ for(const name of ['chromium','camoufox']){
  if(process.env.ENGINE&&name!==process.env.ENGINE)continue
  if(name==='camoufox')assert(camou,'Set CAMOUFOX_PATH to the Camoufox executable')
  const dir=mkdtempSync(join(tmpdir(),'lorekeeper-v2-'))
- const db=new Storage(dir),server=appFor(db).listen(0,'127.0.0.1')
+ const db=new Storage(dir),server=appFor(db,'test-owner').listen(0,'127.0.0.1')
  await once(server,'listening')
  const url='http://127.0.0.1:'+server.address().port
  let browser,localState='empty',probes=0
@@ -43,6 +44,8 @@ for(const name of ['chromium','camoufox']){
  }
  try{
  browser=name==='chromium'?await chromium.launch({args:['--enable-unsafe-swiftshader','--enable-precise-memory-info']}):await firefox.launch({env:{...process.env,CAMOU_CONFIG_1:JSON.stringify({allowMainWorld:true})},executablePath:camou,firefoxUserPrefs:{'webgl.disabled':false}})
+ await verifyGroup(browser,name,out)
+ if(process.env.GROUP_ONLY)continue
  const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'})
  page.setDefaultTimeout(9000)
  page.on('pageerror',e=>errors.push(String(e)))
@@ -53,7 +56,7 @@ for(const name of ['chromium','camoufox']){
  const raf=window.requestAnimationFrame.bind(window)
  window.requestAnimationFrame=cb=>{window.frameRequests++;return raf(cb)}
  })
- await page.goto(url)
+ await page.goto(url+'/#owner=test-owner')
  await page.waitForFunction(()=>Number(document.querySelector('canvas')?.dataset.frames)>4,undefined,{timeout:25000})
  const click=selector=>page.locator(selector).first().click()
  const wait=ms=>page.waitForTimeout(ms)
@@ -72,7 +75,7 @@ for(const name of ['chromium','camoufox']){
  width:innerWidth,height:innerHeight,
  overflow:document.documentElement.scrollWidth-innerWidth,
  elements:[...document.querySelectorAll('.scroll,.pageBody,.composer,aside,main,.timeline')].filter(e=>e.scrollWidth-e.clientWidth>1).map(e=>e.className),
- selects:document.querySelectorAll('select').length,
+ selects:document.querySelectorAll('select').length,checkboxes:document.querySelectorAll('input[type=checkbox]').length,
  radius:Math.max(...Array.from(document.querySelectorAll('button'),b=>parseFloat(getComputedStyle(b).borderRadius))),
  anime:window.AnimeJS?.[0]?.version,manual:window.AnimeJS?.[0]?.engine.useDefaultMainLoop===false,
  adapter:document.querySelector('canvas').dataset.adapter,
@@ -83,7 +86,7 @@ for(const name of ['chromium','camoufox']){
  const {version,manual}=JSON.parse(await page.evaluate('mw:JSON.stringify({version:window.AnimeJS?.[0]?.version,manual:window.AnimeJS?.[0]?.engine.useDefaultMainLoop===false})'))
  info.anime=version;info.manual=manual
  }
- assert.equal(info.overflow,0);assert.deepEqual(info.elements,[]);assert.equal(info.selects,0);assert(info.radius<=3)
+ assert.equal(info.overflow,0);assert.deepEqual(info.elements,[]);assert.equal(info.selects,0);assert.equal(info.checkboxes,0);assert(info.radius<=3)
  assert.equal(info.adapter,'true');assert.equal(info.manual,true);assert.match(info.anime,/5\.1\.0/);assert.match(info.engine,/three.js/);assert(info.dpr<=2)
  return info
  }
@@ -446,7 +449,7 @@ for(const name of ['chromium','camoufox']){
  await page.reload()
  await page.waitForSelector('article')
  await wait(1200)
- const timers=()=>page.evaluate((name==='camoufox'?'mw:':'')+'(()=>{let n=0;for(let t=window.AnimeJS[0].engine._head;t&&n<100;t=t._next)n++;return n})()')
+ const timers=()=>ambientTimers(page,name)
  const baseline=await timers()
  assert.equal(baseline,4)
  for(let i=0;i<5;i++){
@@ -563,7 +566,7 @@ for(const name of ['chromium','camoufox']){
  stats.push({name,reduced})
  if(name==='chromium'){
  const high=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:3})
- await high.goto(url);await high.waitForFunction(()=>Number(document.querySelector('canvas')?.dataset.frames)>2)
+ await high.goto(url+'/#owner=test-owner');await high.waitForFunction(()=>Number(document.querySelector('canvas')?.dataset.frames)>2)
  assert.equal(await high.evaluate(()=>document.querySelector('canvas').width/innerWidth),2)
  await high.close()
  }
@@ -572,7 +575,7 @@ for(const name of ['chromium','camoufox']){
  await browser?.close()
  server.closeAllConnections();server.close();db.db.close()
  rmSync(dir,{recursive:true,force:true})
- writeFileSync(join(out,'metrics.json'),JSON.stringify({stats,checks,errors,external,bundles},null,2))
+ if(!process.env.GROUP_ONLY)writeFileSync(join(out,'metrics.json'),JSON.stringify({stats,checks,errors,external,bundles},null,2))
  if(errors.length||external.length)console.error(errors,external)
  }
 }

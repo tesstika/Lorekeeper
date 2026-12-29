@@ -1,3 +1,7 @@
+import {networkInterfaces} from 'node:os'
+import {randomBytes} from 'node:crypto'
+import {ownerAccess} from './access.ts'
+import {lobbyRoutes} from './lobbies.ts'
 import express from 'express'
 import {execFile} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
@@ -15,16 +19,25 @@ import type {Emit} from './stream.ts'
 const provider=z.enum(providers)
 const person=z.looseObject({name:z.string(),id:z.string(),description:z.string(),avatar:z.string().regex(/^\/(media\/[a-f0-9]{32}\.png|[012]\.webp)$/).optional()})
 const studio=z.looseObject({characters:z.array(person),personas:z.array(person),chats:z.array(z.looseObject({id:z.string(),provider,model:z.string(),messages:z.array(z.looseObject({text:z.string(),role:z.enum(['user','assistant','system'])}))})),language:z.enum(['en','ru']),theme:z.enum(themeIds).optional(),presets:z.array(z.object({id:z.string()})),template:z.string()})
-export function appFor(db:Storage){
+export function appFor(db:Storage,secret=randomBytes(32).toString('hex')){
  const app=express(), active=new Set<string>()
  app.disable('x-powered-by')
  app.use((req,res,next)=>{
  res.set('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
  res.set('X-Content-Type-Options','nosniff')
- if(req.method!=='GET'&&(req.headers.origin&&req.headers.origin!=='http://'+req.headers.host||req.get('X-Lorekeeper')!=='1'))return res.sendStatus(403)
+ if(req.method!=='GET'&&(req.headers.origin&&!['http://','https://'].some(p=>req.headers.origin===p+req.headers.host)||req.get('X-Lorekeeper')!=='1'))return res.sendStatus(403)
  next()
  })
+ app.get('/lobby/:code',(_,res)=>res.sendFile('index.html',{root:'dist'}))
+ app.use('/api',(_,res,next)=>{res.set('Cache-Control','no-store');next()})
+ app.use('/api/lobbies',express.json({limit:'96kb'}))
  app.use(express.json({limit:'64mb'}),express.raw({type:'application/octet-stream',limit:'18mb'}))
+ const owner=ownerAccess(app,db,secret)
+ lobbyRoutes(app,db,owner)
+ app.use(['/api','/media'],(req,res,next)=>{
+ if(!owner(req))return res.status(403).json({error:'invalid'})
+ next()
+ })
  app.get('/api/state',(_,res)=>res.json({...db.snapshot(),catalog:db.catalog(),version:db.get('version'),keys:providers.filter(p=>db.get('key/'+p))}))
  app.put('/api/state',(req,res)=>{
  studio.parse(req.body.state)
@@ -116,9 +129,14 @@ function errorCode(e:unknown){
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const port=Number(process.env.PORT??3000),host=process.argv.includes('--lan')?'0.0.0.0':'127.0.0.1'
- const server=appFor(new Storage()).listen(port,host,()=>{
+ const secret=randomBytes(32).toString('hex')
+ const server=appFor(new Storage(),secret).listen(port,host,()=>{
  const address=server.address() as {port:number}
+ const lan=Object.values(networkInterfaces()).flat().find(x=>x?.family==='IPv4'&&!x.internal)
+ const ownerHost=host==='0.0.0.0'&&lan?lan.address:'127.0.0.1'
+ const ownerUrl='http://'+ownerHost+':'+address.port+'/#owner='+secret
  console.log('Listening on http://'+host+':'+address.port)
- if(process.argv.includes('--open')&&process.platform==='win32')execFile('rundll32',['url.dll,FileProtocolHandler','http://127.0.0.1:'+address.port])
+ console.log('Private studio link (keep secret): '+ownerUrl)
+ if(process.argv.includes('--open')&&process.platform==='win32')execFile('rundll32',['url.dll,FileProtocolHandler',ownerUrl])
  })
 }

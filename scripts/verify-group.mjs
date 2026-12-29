@@ -1,0 +1,246 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+import { Storage } from '../build/server/storage.js'
+import { appFor } from '../build/server/main.js'
+import { labels } from '../src/i18n.ts'
+
+// WebGL initialization and finite transitions can run slowly on software-rendered Gecko.
+export async function ambientTimers(page, name) {
+  const count = () =>
+    page.evaluate(
+      (name === 'camoufox' ? 'mw:' : '') +
+        '(()=>{let n=0;for(let t=window.AnimeJS[0].engine._head;t&&n<100;t=t._next)n++;return n})()'
+    )
+  const deadline = Date.now() + 4500
+  let previous = await count()
+  do {
+    await page.waitForTimeout(150)
+    const current = await count()
+    if (previous === 4 && current === 4) return current
+    previous = current
+  } while (Date.now() < deadline)
+  assert.fail('Expected four ambient timers to settle, last count ' + previous)
+}
+
+export async function verifyGroup(browser, name, out) {
+  const dir = mkdtempSync(join(tmpdir(), 'lk-group-')),
+    db = new Storage(dir)
+  const server = appFor(db, 'test-owner').listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'http://127.0.0.1:' + server.address().port
+  const original = globalThis.fetch
+  const errors = [],
+    external = [],
+    metrics = [],
+    guestPaths = []
+  const desktop = { width: 1440, height: 900 }
+  const host = await browser.newPage({ viewport: desktop }),
+    guest = await browser.newPage({ viewport: desktop })
+  const record = { name, errors, external, metrics, guestPaths }
+  for (const p of [host, guest]) {
+    p.setDefaultTimeout(15000)
+    p.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    p.on('pageerror', (e) => errors.push(String(e)))
+    p.on('request', (req) => {
+      const u = new URL(req.url())
+      if (/^https?:/.test(u.protocol) && u.origin !== url) external.push(req.url())
+      if (p === guest && u.pathname.startsWith('/api/')) guestPaths.push(u.pathname)
+    })
+    await p.addInitScript(() => {
+      window.frameRequests = 0
+      const raf = window.requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = (cb) => {
+        window.frameRequests++
+        return raf(cb)
+      }
+    })
+  }
+  db.setKey('OpenRouter', 'test-key')
+  let finish
+  globalThis.fetch = async (input, init) => {
+    if (input.endsWith('/tags')) return Response.json({ models: [] })
+    if (input.endsWith('/version')) return Response.json({ version: 'test' })
+    if (input === 'https://openrouter.ai/api/v1/chat/completions') {
+      assert.equal(JSON.parse(init.body).model, 'anthropic/claude-sonnet-4.5')
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            const emit = (delta) =>
+              controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n'))
+            emit({ reasoning: 'The ink follows the tide. Let the map answer first.' })
+            emit({ content: '*Seren tilts the lantern.' })
+            finish = () => {
+              emit({
+                content:
+                  ' Silver pools along the fold of the map.*\n\n> “Then we have until moonrise to find the last bridge.”'
+              })
+              controller.close()
+            }
+          }
+        })
+      )
+    }
+    external.push(input)
+    throw Error('Unexpected upstream')
+  }
+  const wait = (ms) => host.waitForTimeout(ms)
+  async function check(p, scene, file) {
+    await p.evaluate(() => document.fonts.ready)
+    await wait(500)
+    const row = await p.evaluate(() => ({
+      width: innerWidth,
+      lang: document.documentElement.lang,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      elements: [
+        ...document.querySelectorAll(
+          'main,.scroll,.timeline,aside,.modalBody,.groupSlot,.gatePanel,.groupSeat,.composer,.slotFields,.byline,.groupControls'
+        )
+      ]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.className),
+      raw: document.querySelectorAll('select,input[type=checkbox]').length,
+      radius: Math.max(
+        ...Array.from(document.querySelectorAll('button'), (b) => parseFloat(getComputedStyle(b).borderRadius))
+      ),
+      dpr: document.querySelector('canvas').width / innerWidth
+    }))
+    metrics.push({ scene, ...row })
+    if (file && name === 'chromium') await p.screenshot({ path: join(out, file + '.png') })
+    assert.equal(row.overflow, 0)
+    assert.deepEqual(row.elements, [])
+    assert.equal(row.raw, 0)
+    assert(row.radius <= 3)
+    assert(row.dpr <= 2)
+  }
+  const click = (s) => host.locator(s).first().click()
+  async function lang(l) {
+    if ((await host.locator('html').getAttribute('lang')) === l) return
+    const mobile = await host.evaluate(() => innerWidth < 1000)
+    if (mobile) await click('.groupReading header button:first-child')
+    await click('.foot .choice')
+    await host.getByRole('option', { name: l === 'ru' ? 'Русский' : 'English' }).click()
+    await host.waitForSelector('html[lang=' + l + ']')
+    if (mobile) await host.keyboard.press('Escape')
+  }
+  try {
+    console.log(name, 'group lobby')
+    await host.goto(url + '/#owner=test-owner')
+    await host.waitForSelector('article')
+    await wait(1200)
+    record.baseline = await ambientTimers(host, name)
+    assert.equal(record.baseline, 4)
+    await click('[data-nav=lobbies]')
+    await click('[data-action=forge-lobby]')
+    await host.locator('.forgeSetup input').first().fill('The Drowned Observatory')
+    await host
+      .locator('.forgeSetup textarea')
+      .fill('*The bells of the lower city ring beneath the waves. A single lantern burns in the tower above the tide.*')
+    await host.locator('.groupSlot input').first().fill('Follow the ink to the old bridge.')
+    await host.locator('.groupSlot input').last().fill('Keep watch over the stairwell.')
+    await host.mouse.move(2, 2)
+    await check(host, 'forge', 'lobby-forge-1440')
+    await click('.modalFoot .primary')
+    await host.waitForSelector('.inviteChip')
+    const code = await host.locator('.inviteChip').innerText()
+    assert.match(code, /^[A-HJKMNP-Z2-9]{6}$/)
+    await host.bringToFront()
+    await click('.inviteChip')
+    await host.getByText('Copied', { exact: true }).waitFor()
+    await guest.goto(url + '/lobby/' + code)
+    await guest.locator('.gatePanel input').first().fill('Alex')
+    await guest.locator('.gatePanel input').nth(1).fill('Keeper of the tide')
+    await guest.locator('.gatePanel input').nth(2).fill('they / them')
+    await check(guest, 'gate', 'lobby-guest-join-1440')
+    await guest.locator('.gatePanel .primary').click()
+    await host.waitForSelector('[data-seat="Alex"] .online')
+    assert.equal(await host.locator('.groupSeat').count(), 4)
+    for (const [p, line] of [
+      [host, 'I spread the chart across the stone. “Does anyone recognize this coast?”'],
+      [guest, '“That is the old crossing.” I trace the faded outline of a bridge.']
+    ]) {
+      await p.locator('.composer textarea').fill(line)
+      if (p === guest) await host.waitForSelector('[data-seat="Alex"] .shimmer')
+      await p.locator('.tools .primary').click()
+      await Promise.all([host, guest].map((page) => page.locator('article').filter({ hasText: line }).waitFor()))
+    }
+    await click('[data-seat="Seren Vale"] .cue')
+    await Promise.all([host, guest].map((p) => p.locator('article.live').filter({ hasText: 'Seren tilts' }).waitFor()))
+    finish()
+    for (const p of [host, guest]) {
+      await p.locator('article:not(.live)').filter({ hasText: 'last bridge' }).waitFor()
+      assert.doesNotMatch(await p.locator('.timeline').innerText(), /^0$/m)
+      assert.match(await p.locator('.groupVeil').textContent(), /ink follows/)
+    }
+    record.streamed = true
+    await guest.reload()
+    await guest.locator('article').filter({ hasText: 'last bridge' }).waitFor()
+    assert(guestPaths.every((path) => path.startsWith('/api/lobbies/' + code + '/')))
+    await check(guest, 'guest')
+    await host.mouse.move(2, 2)
+    await wait(1100)
+    for (const viewport of [desktop, { width: 768, height: 1024 }, { width: 390, height: 844 }]) {
+      await host.setViewportSize(viewport)
+      for (const l of ['en', 'ru']) {
+        await lang(l)
+        await check(host, 'stage', viewport === desktop ? 'lobby-stage-host-1440' + (l === 'ru' ? '-ru' : '') : null)
+        if (viewport.width < 1200) {
+          await host.getByTitle(labels[l].groupCast).click()
+          await check(host, 'director', l === 'en' && viewport.width === 390 ? 'lobby-mobile-390' : null)
+          await host.keyboard.press('Escape')
+        }
+      }
+    }
+    await host.setViewportSize(desktop)
+    await wait(550)
+    await lang('en')
+    for (const theme of ['moss', 'velvet', 'abyssal', 'grimoire']) {
+      await click('[data-nav=settings]')
+      await click('[data-theme-pick=' + theme + ']')
+      await click('[data-nav=lobbies]')
+      await click('.groupLink')
+      await host.waitForSelector('article')
+      await host.mouse.move(2, 2)
+      assert.equal(await host.locator('html').getAttribute('data-theme'), theme)
+      await check(host, theme, theme === 'grimoire' ? 'lobby-grimoire-1440' : null)
+    }
+    await click('[data-nav=chronicles]')
+    await wait(1400)
+    record.after = await ambientTimers(host, name)
+    assert.equal(record.after, record.baseline)
+    await host.emulateMedia({ reducedMotion: 'reduce' })
+    await host.reload()
+    await click('[data-nav=lobbies]')
+    await click('[data-action=forge-lobby]')
+    await host.waitForSelector('.groupForge')
+    await host.keyboard.press('Escape')
+    await click('.groupLink')
+    await host.waitForSelector('article')
+    await wait(400)
+    record.reduced = await host.evaluate(() => ({
+      frames: window.frameRequests,
+      rendered: Number(document.querySelector('canvas').dataset.frames || 0),
+      animations: document.getAnimations().length
+    }))
+    assert.deepEqual(record.reduced, { frames: 0, rendered: 0, animations: 0 })
+    assert.deepEqual(external, [])
+    assert.deepEqual(errors, [])
+    console.log(name, 'lobby passed', metrics.length, record.baseline, record.after)
+  } catch (e) {
+    await host.screenshot({ path: join(out, 'debug-host-' + name + '.png') }).catch(() => {})
+    throw e
+  } finally {
+    globalThis.fetch = original
+    await host.close()
+    await guest.close()
+    server.closeAllConnections()
+    server.close()
+    db.db.close()
+    rmSync(dir, { recursive: true, force: true })
+    writeFileSync(join(out, 'lobby-' + name + '.json'), JSON.stringify(record, null, 2))
+  }
+}

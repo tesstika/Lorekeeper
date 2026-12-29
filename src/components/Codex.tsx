@@ -15,6 +15,15 @@ function openingNumber(index:number){
  const tens=['','X','XX','XXX','XL','L','LX','LXX','LXXX','XC']
  return index<100?tens[Math.floor(index/10)]+units[index%10]:String(index)
 }
+export function RitualCrest(){return <div className="ritualCrest" aria-hidden="true">
+ <svg viewBox="0 0 420 26" fill="none">
+ <path className="crestLine" d="M8 13H172M248 13H412" stroke="var(--line)" strokeWidth="1"/>
+ <path className="crestLine" d="M188 13L210 3L232 13L210 23Z" stroke="var(--secondary)" strokeWidth="1.1"/>
+ <path className="crestGleam" d="M12 13H52M368 13H408" stroke="var(--secondary)" opacity="0"/>
+ <circle className="crestIris" cx="210" cy="13" r="3"  fill="var(--accent)"/>
+ {[177,243].map(x=><g key={x} transform={'translate('+x+' 13)'}><path className="crestStar" d="M0-5 1-1 5 0 1 1 0 5-1 1-5 0-1-1Z" fill="var(--secondary)"/></g>)}
+ </svg>
+ </div>}
 export function PickCharacter(){
  const {t,s,c,snapshot,newChat,navigate,show}=useStudio()
  const [provider,setProvider]=useState<Provider>(c?.provider??'OpenRouter')
@@ -46,15 +55,7 @@ export function PickCharacter(){
  }
  return <Modal className="ritualModal" title={t('forgeChronicle')} footer={<><button type="button" onClick={()=>show(null)}>{t('cancel')}</button><button ref={cta} type="button" className="primary ritualCta" disabled={!activeChar||starting} onClick={()=>void begin()}>{t('beginChronicle')}</button></>}>
  <div className="ritual" ref={root}>
- <div className="ritualCrest" aria-hidden="true">
- <svg viewBox="0 0 420 26" fill="none">
- <path className="crestLine" d="M8 13H172M248 13H412" stroke="var(--line)" strokeWidth="1"/>
- <path className="crestLine" d="M188 13L210 3L232 13L210 23Z" stroke="var(--secondary)" strokeWidth="1.1"/>
- <path className="crestGleam" d="M12 13H52M368 13H408" stroke="var(--secondary)" opacity="0"/>
- <circle className="crestIris" cx="210" cy="13" r="3"  fill="var(--accent)"/>
- {[177,243].map(x=><g key={x} transform={'translate('+x+' 13)'}><path className="crestStar" d="M0-5 1-1 5 0 1 1 0 5-1 1-5 0-1-1Z" fill="var(--secondary)"/></g>)}
- </svg>
- </div>
+ <RitualCrest/>
  {s.characters.length?<div className="ritualGrid">{s.characters.map(p=>{
  const isSel=p.id===activeChar?.id
  return <button type="button" key={p.id} className={'ritualCard'+(isSel?' active':'')} aria-pressed={isSel} onClick={()=>{pick(p.id);setGreetingIdx(0)}}>
@@ -207,7 +208,7 @@ function PersonaEditor({initial}:{initial:Person}){
  <label>{t('name')}<input value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
  <label>{t('epithet')}<input value={draft.title??''} onChange={e=>patch({title:e.target.value})}/></label>
  <label>{t('pronouns')}<input value={draft.pronouns??''} onChange={e=>patch({pronouns:e.target.value})}/></label>
- <label className="check defaultToggle"><input type="checkbox" checked={isDef} onChange={e=>setIsDef(e.target.checked)}/>{t('setAsDefault')}</label>
+ <button type="button" className="twoPass defaultToggle" aria-pressed={isDef} onClick={()=>setIsDef(!isDef)}><i aria-hidden="true"/>{t('setAsDefault')}</button>
  <div className="promptExcerpt"><span className="sideCaption">{t('promptExcerpt')}</span><p>{excerpt||t('emptyExcerpt')}</p></div>
  </div>
  <div className="studioMain">

@@ -7,7 +7,7 @@ import {overrideModel,routerModel,ollamaModel,type Model} from './domain/capabil
 import {prompt} from './domain/context'
 import type {Phase} from './components/SanctumCanvas'
 type Snapshot=Awaited<ReturnType<typeof load>>
-export type View='chronicles'|'characters'|'personas'|'settings'
+export type View='chronicles'|'characters'|'personas'|'settings'|'lobbies'
 type Pending={chat:string;regenerate?:string;phase:Phase;reply:Version}
 export interface NewChatOptions {title?:string;persona?:string;personaNone?:boolean;greetingIndex?:number;generation?:Pick<Chat,'provider'|'model'|'mode'|'stepped'>}
 export function useController(initial:Snapshot){

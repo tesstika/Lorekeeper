@@ -1,8 +1,9 @@
 import {createRoot} from 'react-dom/client'
 import {useState,useLayoutEffect,useRef,useEffect} from 'react'
 import {Plus,BookOpen,Users,ContactRound,Settings2,PanelLeft,PanelLeftClose,Search,Archive,ArchiveRestore,Trash2,Pencil,Globe,Flame,Ellipsis} from 'lucide-react'
-import {useController,useStudio,Studio,type View} from './studio'
-import {load} from './api'
+import {useController,useStudio,Studio} from './studio'
+import {Lobbies,Guest} from './components/Lobbies'
+import {api,load} from './api'
 import {messageCount} from './i18n'
 import {SanctumCanvas} from './components/SanctumCanvas'
 import {Nocturne} from './components/Nocturne'
@@ -14,6 +15,7 @@ import {Icon,Mark,Modal,Portrait,Confirm} from './components/Controls'
 import {archiveSweep,disintegrate,reveal} from './motion/choreography'
 import type {Chat} from './domain/state'
 import './styles.css'
+import './lobbies.css'
 const views={chronicles:BookOpen,characters:Users,personas:ContactRound,settings:Settings2}
 function ChroniclePreview({chat}:{chat:Chat}){
  const {s,t}=useStudio()
@@ -50,7 +52,8 @@ function Rail(){
  const [query,filter]=useState(''),[status,choose]=useState('all')
  const list=s.chats.filter(q=>(q.title+' '+s.characters.find(a=>a.id===q.character)?.name).toLowerCase().includes(query.toLowerCase())&&(status==='all'||!!q.archived===(status==='archived')))
  return <aside className="rail"><header><Mark className="brandMark"/><h1>Lorekeeper</h1><Icon title={t('navigation')} onClick={()=>setLeft(false)}><PanelLeftClose/></Icon></header>
- <nav>{(Object.keys(views) as View[]).map(k=>{const Symbol=views[k];return <button key={k} data-nav={k} className={view===k?'selected':''} onClick={()=>navigate(k)}><Symbol/>{t(k)}</button>})}</nav>
+ <nav>{(Object.keys(views) as (keyof typeof views)[]).map(k=>{const Symbol=views[k];return <button key={k} data-nav={k} className={view===k?'selected':''} onClick={()=>navigate(k)}><Symbol/>{t(k)}</button>})}</nav>
+ <button data-nav="lobbies" className={'lobbyNav '+(view==='lobbies'?'selected':'')} onClick={()=>navigate('lobbies')}><Users/>{t('lobbies')}<span>✦</span></button>
  <div className="library"><button className="primary" data-action="new-chronicle" onClick={()=>show(<PickCharacter/>)}><Plus/>{t('newChat')}</button>
  <div className="search"><Search/><input placeholder={t('search')} aria-label={t('search')} value={query} onChange={e=>filter(e.target.value)}/></div>
  <div className="tabs">{(['all','active','archived'] as const).map(k=><button key={k} aria-pressed={status===k} onClick={()=>choose(k)}>{t(k)}</button>)}</div></div>
@@ -78,7 +81,7 @@ function Layout(){
  return <><SanctumCanvas ambience={s.ambience} intensity={s.intensity} phase={pending?.phase||'idle'} theme={theme}/>
  <div className={'studio '+(left?'left ':'')+(reading&&right?'right':'')}>
  <div className="side start" inert={!left}><Rail/></div>
- <div className="center" ref={ref}>{reading?<Reading/>:<main className="page"><header>{!left&&<Icon title={t('navigation')} onClick={()=>setLeft(true)}><PanelLeft/></Icon>}<h1>{t(view==='characters'?'codex':view)}</h1>{(view==='characters'||view==='personas')&&<CodexActions/>}</header>
+ <div className="center" ref={ref}>{reading?<Reading/>:view==='lobbies'?<Lobbies/>:<main className="page"><header>{!left&&<Icon title={t('navigation')} onClick={()=>setLeft(true)}><PanelLeft/></Icon>}<h1>{t(view==='characters'?'codex':view)}</h1>{(view==='characters'||view==='personas')&&<CodexActions/>}</header>
  <div className="pageBody" key={view}>{view==='chronicles'?<section className="firstChapter"><Mark/><h2>{t('emptyChronicles')}</h2><p>{t('emptyIntro')}</p><button className="primary" onClick={()=>show(<PickCharacter/>)}><Plus/>{t('newChat')}</button></section>:view==='settings'?<Settings/>:<Codex/>}</div></main>}</div>
  <div className="side end" inert={!reading||!right}>{reading&&<Inspector/>}</div>
  <div className="shade" onClick={e=>{if(document.querySelector('[data-choice-portal]')||(e.target instanceof Element&&e.target.closest('[data-choice-portal]')))return;if(innerWidth<1000)setLeft(false);if(innerWidth<1200)setRight(false)}}/>
@@ -88,4 +91,15 @@ function App({initial}:{initial:Awaited<ReturnType<typeof load>>}){
  return <Studio.Provider value={useController(initial)}><Layout/></Studio.Provider>
 }
 const root=createRoot(document.getElementById('root')!)
-load().then(initial=>root.render(<App initial={initial}/>)).catch(()=>root.render(<p role="alert">Lorekeeper · {navigator.language.startsWith('ru')?'Ошибка подключения':'Connection failed'}</p>))
+async function start(){
+ const invite=location.pathname.match(/^\/lobby\/([^/]+)\/?$/i)
+ if(invite)return root.render(<Guest code={invite[1].toUpperCase()}/>)
+ const secret=new URLSearchParams(location.hash.slice(1)).get('owner')
+ if(secret){
+ history.replaceState(null,'','/')
+ await api('owner',{secret})
+ }
+ if(!await api('owner'))return root.render(<Guest/>)
+ root.render(<App initial={await load()}/>)
+}
+start().catch(()=>root.render(<p role="alert">Lorekeeper · {navigator.language.startsWith('ru')?'Ошибка подключения':'Connection failed'}</p>))

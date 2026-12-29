@@ -35,6 +35,9 @@ export function prompt(s:State,c:Chat,m:Model){
  const lore=Array.isArray(entries)?entries.filter(e=>e.enabled!==false&&(e.constant||e.keys?.some((k:string)=>recent.includes(k.toLowerCase())))).map(e=>e.content):[]
  const first:Message={role:'system',content:expand([expand(s.template),char.system_prompt,...lore].filter(Boolean).join('\n\n'))}
  const tail:Message[]=char.post_history_instructions?[{role:'system',content:expand(char.post_history_instructions)}]:[]
+ return planContext(s,c,m,first,tail,expand)
+}
+export function planContext(s:State,c:Chat,m:Model,first:Message,tail:Message[],expand:(v:string)=>string){
  const sample={...defaults,...s.presets.find(p=>p.id===c.preset)}
  sample.temperature=c.temperature??sample.temperature
  sample.maxTokens=Math.min(c.maxTokens??sample.maxTokens,m.maxCompletion??Infinity)
