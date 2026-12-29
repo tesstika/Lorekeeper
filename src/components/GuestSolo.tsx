@@ -183,7 +183,8 @@ function Generation({
               />
               <Range
                 label={t('maxTokens')}
-                min={1}
+                min={Math.min(64, max)}
+                step={64}
                 max={max}
                 value={Math.min(max, s.maxTokens ?? 2048)}
                 onChange={(maxTokens) => update({ maxTokens })}
@@ -199,7 +200,13 @@ const key = 'lorekeeper:guest:solo:v1'
 function saved(): Scene[] {
   try {
     const list = JSON.parse(localStorage.getItem(key) || '[]')
-    return Array.isArray(list) ? list.filter((x) => x && Array.isArray(x.messages) && typeof x.name === 'string') : []
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((x) => x && Array.isArray(x.messages) && typeof x.name === 'string')
+      .map((scene: Scene) => ({
+        ...scene,
+        maxTokens: Math.max(64, Math.min(16384, Math.round((scene.maxTokens ?? 2048) / 64) * 64))
+      }))
   } catch {
     return []
   }
@@ -605,17 +612,20 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
               <PanelRightClose />
             </Icon>
           </header>
-          <section inert={!!live}>
-            <Generation t={t} catalog={catalog!} settings={scene} update={update} />
-          </section>
-          <section className="providerList">
-            {catalog!.providers.map((p) => (
-              <div key={p.provider}>
-                <span>{p.provider}</span>
-                <small className={p.ready ? 'availableProvider' : ''}>{t(p.ready ? 'ready' : 'notConfigured')}</small>
-              </div>
-            ))}
-          </section>
+          <div className="inspectorBody">
+            <section inert={!!live}>
+              <Generation t={t} catalog={catalog!} settings={scene} update={update} />
+            </section>
+            <section className="providerList">
+              <h3 className="caption">{t('providerStatus')}</h3>
+              {catalog!.providers.map((p) => (
+                <div key={p.provider}>
+                  <span>{p.provider}</span>
+                  <small className={p.ready ? 'availableProvider' : ''}>{t(p.ready ? 'ready' : 'notConfigured')}</small>
+                </div>
+              ))}
+            </section>
+          </div>
         </aside>
       </div>
       {right && <div className="shade" onClick={() => toggle(false)} />}

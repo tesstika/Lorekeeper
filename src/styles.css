@@ -86,7 +86,8 @@ input[type=range]::-moz-range-thumb{width:10px;height:14px;border-radius:2px;bor
 .side{position:relative}
 aside,main{display:flex;flex-direction:column;height:100%}
 aside{position:absolute;top:0;bottom:0;overflow:hidden;background:var(--panel)}
-aside.inspector{overflow:auto}
+aside.inspector{overflow:hidden}
+.inspectorBody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 header,footer{flex-shrink:0;gap:12px}
 header{height:82px;padding:0 24px;border-bottom:1px solid var(--line)}
 header h1,header h2,.headline,.inline span{flex:1;min-width:0}
@@ -449,10 +450,12 @@ article+article{border-top:1px solid var(--line)}
 @media(max-width:1199px){
  .studio.right{--r:0px}.side.end{position:fixed;right:0;top:0;width:min(328px,94vw);transform:translateX(100%);transition:transform .28s;z-index:20}
  .right .end{transform:none}.right .shade{display:block}.inspector{width:100%}
+ .side.end,aside.inspector{height:100vh;height:100dvh;max-height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+ .inspectorBody{-webkit-overflow-scrolling:touch;touch-action:pan-y;padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
 }
 @media(max-width:999px){
- .side.start,.side.end{height:100vh;height:100dvh}
- .rail,.inspector{padding-bottom:env(safe-area-inset-bottom,0px)}
+ .side.start{height:100vh;height:100dvh}
+ .rail{padding-bottom:env(safe-area-inset-bottom,0px)}
  .rail header{height:66px}
  .rail nav{padding-block:8px}
  .rail nav button{padding-block:9px}

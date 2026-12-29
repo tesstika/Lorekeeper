@@ -25,7 +25,7 @@ export async function ambientTimers(page, name) {
   assert.fail('Expected four ambient timers to settle, last count ' + previous)
 }
 
-export async function verifyGroup(browser, name, out) {
+export async function verifyGroup(browser, name, out, verifyDrawer) {
   const dir = mkdtempSync(join(tmpdir(), 'lk-group-')),
     db = new Storage(dir)
   const server = appFor(db, 'test-owner').listen(0, '127.0.0.1')
@@ -175,6 +175,28 @@ export async function verifyGroup(browser, name, out) {
     await host.goto(url + '/lobby/' + code)
     await host.waitForSelector('[data-action=edit-lobby]')
     assert.equal(await host.locator('.groupSeat').count(), 4)
+    assert.equal(await host.locator('[data-action=edit-persona]').count(), 2)
+    assert.equal(await guest.locator('[data-action=edit-persona]').count(), 1)
+    await guest.locator('[data-seat="Alex"] [data-action=edit-persona]').click()
+    assert.equal(await guest.locator('.seatPersona .choice').count(), 0)
+    await guest.locator('.seatPersona input[name=title]').fill('Keeper of the tide and stars')
+    // Both participants can have the same seat open. A title edit must preserve the newer pronouns.
+    await click('[data-seat="Alex"] [data-action=edit-persona]')
+    await host.locator('.seatPersona input[name=pronouns]').fill('they/them')
+    await click('.seatPersona .primary')
+    await guest.locator('[data-seat="Alex"] .seatText').getByText(/they\/them/).waitFor()
+    await guest.locator('.seatPersona .primary').click()
+    await host.getByText('Keeper of the tide and stars').waitFor()
+    assert.match(await host.locator('[data-seat="Alex"] .seatText').innerText(), /they\/them/)
+    await click('[data-seat="Mira"] [data-action=edit-persona]')
+    await click('.seatPersona [aria-label="Fill from Persona"]')
+    await host.getByRole('option').filter({ hasText: 'Mira' }).click()
+    assert.equal(await host.locator('.seatPersona input[name=name]').inputValue(), 'Mira')
+    await host.locator('.seatPersona input[name=title]').fill('Cartographer of the tides')
+    await host.mouse.move(2, 2)
+    await check(host, 'persona', 'lobby-edit-persona-1440')
+    await click('.seatPersona .primary')
+    await guest.getByText('Cartographer of the tides').waitFor()
     await click('[data-seat="Seren Vale"] .seatEdit')
     await host.waitForSelector('.targetSlot')
     assert.equal(await host.locator('label[for=lobby-cover]').innerText(), 'Cover image')
@@ -245,6 +267,8 @@ export async function verifyGroup(browser, name, out) {
         if (viewport.width < 1200) {
           await host.getByTitle(labels[l].groupCast).click()
           await check(host, 'director', l === 'en' && viewport.width === 390 ? 'lobby-mobile-390' : null)
+          if (viewport.width === 390 && l === 'en')
+            record.castScroll = await verifyDrawer(host, name, '.groupControls [data-action=delete]')
           await host.keyboard.press('Escape')
         }
       }
@@ -300,7 +324,12 @@ export async function verifyGroup(browser, name, out) {
     await checkProviders('.soloInspector')
     await guest.locator('.soloInspector [data-mode=high]').click()
     await guest.locator('.soloInspector input[aria-label=Temperature]').press('ArrowRight')
-    await guest.locator('.soloInspector input[aria-label="Max tokens"]').press('ArrowRight')
+    const tokens = guest.locator('.soloInspector input[aria-label="Max tokens"]')
+    assert.equal(await tokens.inputValue(), '2048')
+    await tokens.press('ArrowRight')
+    assert.equal(await tokens.inputValue(), '2112')
+    await tokens.press('ArrowLeft')
+    assert.equal(await tokens.inputValue(), '2048')
     await guest.locator('.tools input[type=file]').setInputFiles('public/2.webp')
     await guest.waitForSelector('.composer .sceneImages img')
     async function finishReply() {
@@ -325,6 +354,7 @@ export async function verifyGroup(browser, name, out) {
     await check(guest, 'mobile solo')
     await guest.getByTitle('Inspector').click()
     await check(guest, 'mobile solo inspector')
+    record.guestScroll = await verifyDrawer(guest, name, '.providerList > div:last-child')
     await guest.keyboard.press('Escape')
     await guest.setViewportSize(desktop)
     await guest.getByText('New solo chat').click()
@@ -334,7 +364,7 @@ export async function verifyGroup(browser, name, out) {
     await guest.getByText(/How much time/).waitFor()
     await guest.waitForSelector('.soloInspector [data-mode=high][aria-pressed=true]')
     assert.equal(await guest.locator('.soloInspector input[aria-label=Temperature]').inputValue(), '0.86')
-    assert.equal(await guest.locator('.soloInspector input[aria-label="Max tokens"]').inputValue(), '2049')
+    assert.equal(await guest.locator('.soloInspector input[aria-label="Max tokens"]').inputValue(), '2048')
     await guest.getByText('Switch to Group Lobby').click()
     await guest.waitForSelector('[data-action=solo]')
     assert(!guestPaths.includes('/api/state'))

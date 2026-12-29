@@ -14,12 +14,25 @@ const name = z
   .min(1)
   .max(64)
   .regex(/^[^\r\n\[\]]+$/)
+const avatar = z.enum(['', '/0.webp', '/1.webp', '/2.webp'])
+const identity = {
+  title: z.string().max(100),
+  pronouns: z.string().max(48),
+  appearance: z.string().max(500)
+}
 const profile = z.object({
   name,
-  title: z.string().max(100).default(''),
-  pronouns: z.string().max(48).default(''),
-  appearance: z.string().max(500).default(''),
-  avatar: z.enum(['', '/0.webp', '/1.webp', '/2.webp']).default('')
+  title: identity.title.default(''),
+  pronouns: identity.pronouns.default(''),
+  appearance: identity.appearance.default(''),
+  avatar: avatar.default('')
+})
+const profilePatch = z.object({
+  name: name.optional(),
+  title: identity.title.optional(),
+  pronouns: identity.pronouns.optional(),
+  appearance: identity.appearance.optional(),
+  avatar: z.string().max(64).optional()
 })
 const mode = z.enum(['manual', 'queue'])
 const slot = z.object({
@@ -169,6 +182,15 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
  thinkingMode,budget,note FROM lobby_members WHERE lobbyId=? ORDER BY seatOrder`
       )
       .all(id) as unknown as Seat[]
+  }
+  function currentMemberId(req: Request, room: Lobby) {
+    if (owner(req)) return room.hostMemberId
+    const token = cookie(req, 'lk_' + room.id)
+    if (!token) return undefined
+    const guest = sql
+      .prepare("SELECT id FROM lobby_members WHERE lobbyId=? AND tokenHash=? AND role='guest'")
+      .get(room.id, hash(token))
+    return guest && String(guest.id)
   }
   function snapshot(id: string, h: Hub): Room {
     const row = sql.prepare('SELECT * FROM lobbies WHERE id=?').get(id)!
@@ -508,6 +530,36 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     }
     res.json(true)
   })
+  app.patch('/api/lobbies/:code/members/:memberId', (req, res) => {
+    const room = lobby(req.params.code.toUpperCase())
+    if (!room) return fail(res, 'missingLobby', 404)
+    const me = currentMemberId(req, room),
+      isHost = me === room.hostMemberId
+    if (!me || (!isHost && me !== req.params.memberId)) return fail(res, 'invalid', 403)
+    if (room.status !== 'active') return fail(res, 'closedLobby', 409)
+    const cast = members(room.id)
+    const seat = cast.find((p) => p.id === req.params.memberId && p.kind === 'human')
+    if (!seat) return fail(res, 'invalid', 403)
+    const changes = profilePatch.parse(req.body)
+    if (!Object.keys(changes).length) return fail(res)
+    const next = { ...seat, ...changes }
+    if (cast.some((p) => p.id !== seat.id && p.name.toLowerCase() === next.name.toLowerCase()))
+      return fail(res, 'takenName', 409)
+    // A guest may keep a custom portrait assigned by the host, never nominate a private media path.
+    if (
+      next.avatar !== seat.avatar &&
+      !avatar.safeParse(next.avatar).success &&
+      !(isHost && db.snapshot().state.personas.some((p) => p.avatar === next.avatar))
+    )
+      return fail(res, 'invalid', 403)
+    sql
+      .prepare(
+        "UPDATE lobby_members SET name=?,title=?,pronouns=?,appearance=?,avatar=? WHERE lobbyId=? AND id=? AND kind='human'"
+      )
+      .run(next.name, next.title, next.pronouns, next.appearance, next.avatar, room.id, seat.id)
+    sync(room.id, hubs.get(room.id) ?? hub(), 'change')
+    res.json(true)
+  })
   app.all(['/api/lobbies/:code/:op', '/api/lobbies/:code/:op/:file'], async (req, res) => {
     // Joined polling clients must survive invite rotation. Only authenticated snapshots accept a stable room ID.
     const { code, op } = req.params as Record<string, string>
@@ -516,11 +568,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     const { id } = room,
       cast = members(id),
       cookieName = 'lk_' + id
-    const token = cookie(req, cookieName)
-    const guest =
-      token &&
-      sql.prepare("SELECT id FROM lobby_members WHERE lobbyId=? AND tokenHash=? AND role='guest'").get(id, hash(token))
-    const me = owner(req) ? room.hostMemberId : guest && String(guest.id)
+    const me = currentMemberId(req, room)
     const isHost = me === room.hostMemberId
     const get = req.method === 'GET'
     if (get && op === 'gate')

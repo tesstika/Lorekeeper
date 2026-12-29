@@ -65,6 +65,7 @@ export function Inspector(){
  const sample=s.presets.find(x=>x.id===c.preset)??defaults
  const sizes=Array.from(new Set([2048,4096,8192,16384,32768,65536,131072,262144,m.contextLength,c.context||0])).filter(n=>n>0&&n<=m.contextLength).sort((a,b)=>a-b)
  return <aside className="inspector"><header><h2>{t('inspector')}</h2><Icon title={t('close')} onClick={()=>setRight(false)}><PanelRightClose/></Icon></header>
+ <div className="inspectorBody">
  <section className="gauge"><div className="caption"><Orbit/>{t('context')}</div>
  <div className="usage"><strong>{fmt(plan.window-plan.available)}</strong> / {fmt(plan.window)} <small title={sourceTip}>{source}</small></div>
  <div className="bar">{parts.map(k=><div key={k} className={k} style={{width:100*plan[k]/plan.window+'%',minWidth:plan[k]?3:0}}/>)}</div>
@@ -86,5 +87,5 @@ export function Inspector(){
  <Choice label={t('contextBudget')} value={String(c.context||'')} options={[[ '',t('auto')+' · '+fmt(m.contextLength)],...sizes.map(n=>[String(n),fmt(n)] as Option)]} onChange={v=>patch({context:+v||undefined})}/>
  <Range label={t('temperature')} max={2} step={.01} value={c.temperature??sample.temperature} display={(c.temperature??sample.temperature).toFixed(2)} onChange={temperature=>patch({temperature})}/>
  <Range label={t('maxTokens')} min={64} max={Math.min(plan.window,m.maxCompletion??32768)} step={64} value={plan.sample.maxTokens} display={fmt(plan.sample.maxTokens)} onChange={maxTokens=>patch({maxTokens})}/>
- </section></aside>
+ </section></div></aside>
 }

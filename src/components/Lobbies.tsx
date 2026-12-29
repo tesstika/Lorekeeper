@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { manageLobby, useDecision, type Listing } from './SceneTools'
 import { disintegrate } from '../motion/choreography'
+import { Avatars } from './SeatPersona'
 import { GuestSolo } from './GuestSolo'
 import { api, flush, request } from '../api'
 import { labels, type T, type Key } from '../i18n'
@@ -51,26 +52,6 @@ function JoinCode({ t }: { t: T }) {
         <ArrowRight />
       </button>
     </form>
-  )
-}
-function Avatars({ t, value, set }: { t: T; value: string; set: (v: string) => void }) {
-  return (
-    <>
-      <div className="avatarLabel">{t('chooseAvatar')}</div>
-      <div className="groupAvatars" role="group" aria-label={t('chooseAvatar')}>
-        {['', '/0.webp', '/1.webp', '/2.webp'].map((src, i) => (
-          <button
-            type="button"
-            aria-label={t('chooseAvatar') + ' ' + (i + 1)}
-            key={src}
-            aria-pressed={src === value}
-            onClick={() => set(src)}
-          >
-            {src ? <img src={src} alt="" /> : <Mark />}
-          </button>
-        ))}
-      </div>
-    </>
   )
 }
 type Roster = { id?: string } & Required<
@@ -427,6 +408,7 @@ export function Lobbies() {
   if (code)
     return (
       <Stage
+        personas={s.personas}
         edit={(room, focus) => show(<Forge room={room} focus={focus} />)}
         t={t}
         code={code}

@@ -1,4 +1,7 @@
 const pairs={
+ editPersona:['Edit persona','Редактировать образ'],fillPersona:['Fill from Persona','Заполнить из образа'],
+ providerStatus:['Provider status','Доступность провайдеров'],
+ seatOnly:['Changes apply only to this lobby. Earlier messages keep their original names.','Изменения действуют только в этом лобби. Имена в прежних сообщениях сохранятся.'],
  editLobby:['Edit lobby','Настроить лобби'],editGroup:['Edit Group Lobby','Настроить групповое лобби'],forgeAction:['Forge lobby ✦','Создать лобби ✦'],
  coverImage:['Cover image','Обложка лобби'],addCover:['Upload cover','Загрузить обложку'],smallLobby:['The current cast needs more seats.','Для всех участников нужно больше мест.'],
  optField:['(optional)','(необязательно)'],joinGroup:['Join a Group Lobby','Войти в групповое лобби'],welcome:['Choose your story','Выберите историю'],

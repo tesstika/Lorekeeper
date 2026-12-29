@@ -19,6 +19,50 @@ const stats=[],errors=[],external=[],checks=[]
 assert.deepEqual(Object.keys(labels.en),Object.keys(labels.ru))
 for(const lang of Object.values(labels))assert(Object.values(lang).every(value=>value.trim()))
 console.log('EN/RU keys per locale',Object.keys(labels.en).length)
+// A short Android viewport with browser bars visible. Drive the scroll surface with
+// browser input, without assigning scrollTop or asking Playwright to reveal the target.
+async function verifyDrawer(page,name,lastItem){
+ const before=page.viewportSize()
+ await page.setViewportSize({width:390,height:640})
+ const body=page.locator('.right .inspectorBody')
+ await body.waitFor()
+ await page.waitForTimeout(420)
+ const start=await body.evaluate(el=>{
+ const box=el.getBoundingClientRect()
+ const x=Math.round(box.left+14),y=Math.round(box.bottom-80)
+ return {x,y,inside:el.contains(document.elementFromPoint(x,y)),top:el.scrollTop,overflow:getComputedStyle(el).overflowY,
+ touch:getComputedStyle(el).touchAction,client:el.clientHeight,height:el.scrollHeight}
+ })
+ assert(start.inside&&start.overflow==='auto'&&start.touch==='pan-y',JSON.stringify(start))
+ assert(start.height>start.client&&start.top===0,JSON.stringify(start))
+ if(name==='chromium'){
+ const cdp=await page.context().newCDPSession(page)
+ try{
+ const swipe=(type,dy)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:start.x,y:start.y-dy}]})
+ await swipe('touchStart',0)
+ for(let i=1;i<=10;i++){await swipe('touchMove',i*36);await page.waitForTimeout(18)}
+ await swipe('touchEnd',360)
+ }finally{await cdp.detach()}
+ }else{
+ await page.mouse.move(start.x,start.y)
+ await page.mouse.wheel(0,start.height)
+ }
+ await page.waitForFunction(selector=>{
+ const el=document.querySelector('.right .inspectorBody')
+ const rect=el.querySelector(selector).getBoundingClientRect()
+ return el.scrollTop>0&&rect.top>=el.getBoundingClientRect().top&&rect.bottom<=innerHeight&&el.scrollHeight-el.scrollTop-el.clientHeight<2
+ },lastItem,{timeout:5000})
+ const end=await body.evaluate((el,selector)=>({scrollTop:el.scrollTop,bottom:el.querySelector(selector).getBoundingClientRect().bottom}),lastItem)
+ const result={name,lastItem,...start,...end}
+ console.log(name,lastItem,start.height,start.client,end.scrollTop,end.bottom)
+ checks.push(result)
+ if(lastItem==='.providerList > div:last-child'&&name==='chromium'){
+ await page.mouse.move(2,2)
+ await page.screenshot({path:join(out,'lobby-guest-solo-mobile-drawer-390.png')})
+ }
+ await page.setViewportSize(before)
+ return result
+}
 const sizes=[[1440,900],[768,1024],[390,844]]
 const bundles=globSync('dist/assets/*.{js,css}').map(file=>{const bytes=readFileSync(file);return {file,bytes:bytes.length,gzip:gzipSync(bytes).length}})
 for(const name of ['chromium','camoufox']){
@@ -44,7 +88,7 @@ for(const name of ['chromium','camoufox']){
  }
  try{
  browser=name==='chromium'?await chromium.launch({args:['--enable-unsafe-swiftshader','--enable-precise-memory-info']}):await firefox.launch({env:{...process.env,CAMOU_CONFIG_1:JSON.stringify({allowMainWorld:true})},executablePath:camou,firefoxUserPrefs:{'webgl.disabled':false}})
- await verifyGroup(browser,name,out)
+ await verifyGroup(browser,name,out,verifyDrawer)
  if(process.env.GROUP_ONLY)continue
  const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'})
  page.setDefaultTimeout(9000)
@@ -144,6 +188,7 @@ for(const name of ['chromium','camoufox']){
  await page.waitForSelector('[role=dialog] .preview')
  await page.keyboard.press('Escape')
  if(width<1200){await click('[data-action="inspector"]');await wait(370)}
+ if(width===390&&lang==='en')await verifyDrawer(page,name,'section:last-child .range:last-child')
  assert.equal(await page.locator('.legend').count(),4)
  const persona=await page.locator('.inspector [role=combobox] span').nth(2).evaluate(el=>({
  text:el.textContent,scroll:el.scrollWidth,client:el.clientWidth,button:el.parentElement.clientWidth

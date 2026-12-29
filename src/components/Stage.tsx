@@ -18,6 +18,8 @@ import {
 import { copyLink, CopyLink, manageLobby, useDecision, usePictures, Pictures, type Ask } from './SceneTools'
 import { api } from '../api'
 import { labels, type T, type Key } from '../i18n'
+import { SeatPersona } from './SeatPersona'
+import type { Person } from '../domain/state'
 import type { Room, GroupMessage } from '../domain/groupPrompt'
 import { Icon, Mark } from './Controls'
 import { Prose } from './Prose'
@@ -115,6 +117,8 @@ function Line({
 }
 type EditLobby = (room: Room, id?: string) => void
 function Cast({
+  mine,
+  personas,
   ask,
   report,
   edit,
@@ -125,6 +129,8 @@ function Cast({
   close,
   back
 }: {
+  mine: string
+  personas?: Person[]
   ask: Ask
   report: (e: unknown) => void
   edit?: EditLobby
@@ -135,6 +141,8 @@ function Cast({
   close: () => void
   back: () => void
 }) {
+  const [editing, select] = useState<string>()
+  const person = r.members.find((p) => p.id === editing)
   const active = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => spotlight(active.current), [r.live?.id])
   const queue = r.turnMode === 'queue',
@@ -151,200 +159,233 @@ function Cast({
           <PanelRightClose />
         </Icon>
       </header>
-      <section>
-        {r.members.map((p) => {
-          const ai = p.kind === 'ai',
-            online = r.online.includes(p.id),
-            live = r.live?.memberId === p.id
+      {open && person && (
+        <SeatPersona
+          key={person.id}
+          code={r.code}
+          t={t}
+          seat={person}
+          personas={host ? personas : undefined}
+          close={() => select(undefined)}
+        />
+      )}
+      <div className="inspectorBody">
+        <section>
+          {r.members.map((p) => {
+            const ai = p.kind === 'ai',
+              online = r.online.includes(p.id),
+              live = r.live?.memberId === p.id
 
-          return (
-            <div
-              key={p.id}
-              data-seat={p.name}
-              className={'groupSeat' + (live ? ' speaking' : '')}
-              ref={live ? active : null}
-            >
-              <div className="seatFace">
-                <Face src={p.avatar} code={r.code} />
-                {!ai && <i className={online ? 'online' : ''} title={t(online ? 'online' : 'offline')} />}
-              </div>
-              <div className="seatText">
-                <b>{p.name}</b>
-                {ai ? (
-                  <>
-                    <small>{p.model?.split('/').pop()}</small>
-                    <small>
-                      {p.provider} · {t(p.thinkingMode!)}
+            return (
+              <div
+                key={p.id}
+                data-seat={p.name}
+                className={'groupSeat' + (live ? ' speaking' : '')}
+                ref={live ? active : null}
+              >
+                <div className="seatFace">
+                  <Face src={p.avatar} code={r.code} />
+                  {!ai && <i className={online ? 'online' : ''} title={t(online ? 'online' : 'offline')} />}
+                </div>
+                <div className="seatText">
+                  <b>{p.name}</b>
+                  {ai ? (
+                    <>
+                      <small>{p.model?.split('/').pop()}</small>
+                      <small>
+                        {p.provider} · {t(p.thinkingMode!)}
+                      </small>
+                    </>
+                  ) : (
+                    <small className={r.typing.includes(p.id) ? 'shimmer' : ''}>
+                      {r.typing.includes(p.id) ? (
+                        t('typingNow')
+                      ) : (
+                        <>
+                          <span>{[t(p.role), p.pronouns].filter(Boolean).join(' · ')}</span>
+                          {p.title && <span>{p.title}</span>}
+                        </>
+                      )}
                     </small>
-                  </>
-                ) : (
-                  <small className={r.typing.includes(p.id) ? 'shimmer' : ''}>
-                    {r.typing.includes(p.id) ? (
-                      t('typingNow')
-                    ) : (
-                      <>
-                        <span>{[t(p.role), p.pronouns].filter(Boolean).join(' · ')}</span>
-                        {p.title && <span>{p.title}</span>}
-                      </>
-                    )}
-                  </small>
+                  )}
+                </div>
+                {open && !ai && (host || p.id === mine) && (
+                  <Icon
+                    className="icon seatEdit"
+                    data-action="edit-persona"
+                    title={t('editPersona') + ' · ' + p.name}
+                    onClick={() => select(p.id)}
+                  >
+                    <Edit3 />
+                  </Icon>
+                )}
+                {host && open && ai && edit && (
+                  <Icon className="icon seatEdit" title={t('edit') + ' · ' + p.name} onClick={() => edit(r, p.id)}>
+                    <Edit3 />
+                  </Icon>
+                )}
+                {host && open && ai && (
+                  <button
+                    className="cue"
+                    disabled={!live && !queue && !!r.live}
+                    onClick={() => act(live ? { type: 'stop' } : { type: 'speak', id: p.id })}
+                  >
+                    {t(live ? 'stop' : queue && r.live ? 'enqueue' : 'speak')}
+                  </button>
+                )}
+                {host && open && p.role === 'guest' && (
+                  <Icon
+                    title={t('kick')}
+                    onClick={() => {
+                      ask({
+                        title: 'kick',
+                        cta: 'kick',
+                        detail: 'kickWarning',
+                        preview: (
+                          <>
+                            <Face src={p.avatar} code={r.code} />
+                            <b>{p.name}</b>
+                          </>
+                        ),
+                        run: () => act({ type: 'kick', id: p.id })
+                      })
+                    }}
+                  >
+                    <UserMinus />
+                  </Icon>
                 )}
               </div>
-              {host && open && ai && edit && (
-                <Icon className="icon seatEdit" title={t('edit') + ' · ' + p.name} onClick={() => edit(r, p.id)}>
-                  <Edit3 />
-                </Icon>
-              )}
-              {host && open && ai && (
-                <button
-                  className="cue"
-                  disabled={!live && !queue && !!r.live}
-                  onClick={() => act(live ? { type: 'stop' } : { type: 'speak', id: p.id })}
-                >
-                  {t(live ? 'stop' : queue && r.live ? 'enqueue' : 'speak')}
-                </button>
-              )}
-              {host && open && p.role === 'guest' && (
-                <Icon
-                  title={t('kick')}
-                  onClick={() => {
-                    ask({
-                      title: 'kick',
-                      cta: 'kick',
-                      detail: 'kickWarning',
-                      preview: (
-                        <>
-                          <Face src={p.avatar} code={r.code} />
-                          <b>{p.name}</b>
-                        </>
-                      ),
-                      run: () => act({ type: 'kick', id: p.id })
-                    })
-                  }}
-                >
-                  <UserMinus />
-                </Icon>
-              )}
+            )
+          })}
+          {Array.from({ length: r.maxParticipants - r.members.length }, (_, i) => (
+            <div className="openSeat" key={i}>
+              {t('freeSeat')}
             </div>
-          )
-        })}
-        {Array.from({ length: r.maxParticipants - r.members.length }, (_, i) => (
-          <div className="openSeat" key={i}>
-            {t('freeSeat')}
-          </div>
-        ))}
-      </section>
-      <section>
-        <div className="caption">
-          <Sparkles />
-          {t('director')}
-        </div>
-        {host && open ? (
-          <div className="groupTabs">
-            {(['manual', 'queue'] as const).map((mode) => (
-              <button
-                key={mode}
-                aria-pressed={r.turnMode === mode}
-                onClick={() => act({ type: 'director', turnMode: mode, autoReply: false })}
-              >
-                {t(mode)}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p>{t(r.turnMode)}</p>
-        )}
-        {queue && (
-          <>
-            <button
-              className="twoPass"
-              disabled={!host || !open}
-              aria-pressed={r.autoReply}
-              onClick={() => act({ type: 'director', turnMode: 'queue', autoReply: !r.autoReply })}
-            >
-              <i />
-              {t('autoCue')}
-            </button>
-            <div className="queueList">{r.queue.map((id) => r.members.find((p) => p.id === id)?.name).join(' → ')}</div>
-          </>
-        )}
-      </section>
-      {!open && (
-        <section className="archivedBanner">
-          <Archive />
-          {t('closedLobby')}
+          ))}
         </section>
-      )}
-      {(host || open) && (
-        <section className="groupControls">
-          {host ? (
-            <>
-              {open ? (
-                <>
-                  {edit && (
-                    <button data-action="edit-lobby" onClick={() => edit(r)}>
-                      <Edit3 />
-                      {t('editLobby')}
-                    </button>
-                  )}
-                  <button onClick={() => act({ type: 'lock', locked: !r.locked })}>
-                    {r.locked ? <Unlock /> : <Lock />}
-                    {t(r.locked ? 'unlockLobby' : 'lockLobby')}
-                  </button>
-                  <button
-                    onClick={() =>
-                      ask({
-                        title: 'newCode',
-                        cta: 'newCode',
-                        detail: 'rotateWarning',
-                        preview: (
-                          <b>
-                            {r.title} · {r.code}
-                          </b>
-                        ),
-                        run: () => act({ type: 'rotate' })
-                      })
-                    }
-                  >
-                    <KeyRound />
-                    {t('newCode')}
-                  </button>
-                  <button data-action="archive" onClick={() => manageLobby(t, ask, r, 'archive', () => {}, report)}>
-                    <Archive />
-                    {t('archiveLobby')}
-                  </button>
-                </>
-              ) : (
+        <section>
+          <div className="caption">
+            <Sparkles />
+            {t('director')}
+          </div>
+          {host && open ? (
+            <div className="groupTabs">
+              {(['manual', 'queue'] as const).map((mode) => (
                 <button
-                  data-action="restore"
-                  className="primary"
-                  onClick={() => manageLobby(t, ask, r, 'restore', () => {}, report)}
+                  key={mode}
+                  aria-pressed={r.turnMode === mode}
+                  onClick={() => act({ type: 'director', turnMode: mode, autoReply: false })}
                 >
-                  <Archive />
-                  {t('restoreLobby')}
+                  {t(mode)}
                 </button>
-              )}
-              <button data-action="delete" onClick={() => manageLobby(t, ask, r, 'delete', back, report)}>
-                <Trash2 />
-                {t('deleteLobby')}
-              </button>
-            </>
+              ))}
+            </div>
           ) : (
-            <button
-              onClick={async () => {
-                if (await act({ type: 'leave' })) back()
-              }}
-            >
-              {t('leaveLobby')}
-            </button>
+            <p>{t(r.turnMode)}</p>
+          )}
+          {queue && (
+            <>
+              <button
+                className="twoPass"
+                disabled={!host || !open}
+                aria-pressed={r.autoReply}
+                onClick={() => act({ type: 'director', turnMode: 'queue', autoReply: !r.autoReply })}
+              >
+                <i />
+                {t('autoCue')}
+              </button>
+              <div className="queueList">
+                {r.queue.map((id) => r.members.find((p) => p.id === id)?.name).join(' → ')}
+              </div>
+            </>
           )}
         </section>
-      )}
+        {!open && (
+          <section className="archivedBanner">
+            <Archive />
+            {t('closedLobby')}
+          </section>
+        )}
+        {(host || open) && (
+          <section className="groupControls">
+            {host ? (
+              <>
+                {open ? (
+                  <>
+                    {edit && (
+                      <button data-action="edit-lobby" onClick={() => edit(r)}>
+                        <Edit3 />
+                        {t('editLobby')}
+                      </button>
+                    )}
+                    <button onClick={() => act({ type: 'lock', locked: !r.locked })}>
+                      {r.locked ? <Unlock /> : <Lock />}
+                      {t(r.locked ? 'unlockLobby' : 'lockLobby')}
+                    </button>
+                    <button
+                      onClick={() =>
+                        ask({
+                          title: 'newCode',
+                          cta: 'newCode',
+                          detail: 'rotateWarning',
+                          preview: (
+                            <b>
+                              {r.title} · {r.code}
+                            </b>
+                          ),
+                          run: () => act({ type: 'rotate' })
+                        })
+                      }
+                    >
+                      <KeyRound />
+                      {t('newCode')}
+                    </button>
+                    <button data-action="archive" onClick={() => manageLobby(t, ask, r, 'archive', () => {}, report)}>
+                      <Archive />
+                      {t('archiveLobby')}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    data-action="restore"
+                    className="primary"
+                    onClick={() => manageLobby(t, ask, r, 'restore', () => {}, report)}
+                  >
+                    <Archive />
+                    {t('restoreLobby')}
+                  </button>
+                )}
+                <button data-action="delete" onClick={() => manageLobby(t, ask, r, 'delete', back, report)}>
+                  <Trash2 />
+                  {t('deleteLobby')}
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={async () => {
+                  if (await act({ type: 'leave' })) back()
+                }}
+              >
+                {t('leaveLobby')}
+              </button>
+            )}
+          </section>
+        )}
+      </div>
     </aside>
   )
 }
-type Props = { edit?: EditLobby; t: T; code: string; nav: ReactNode; back: () => void; me?: string; ctrl?: boolean }
-export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
+type Props = {
+  personas?: Person[]
+  edit?: EditLobby
+  t: T
+  code: string
+  nav: ReactNode
+  back: () => void
+  me?: string
+  ctrl?: boolean
+}
+export function Stage({ personas, edit, code: initial, me, t, nav, back, ctrl }: Props) {
   const [code, setCode] = useState(initial),
     [room, set] = useState<Room>(),
     [right, toggle] = useState(innerWidth >= 1200)
@@ -627,6 +668,8 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
       </main>
       <div className="side end" inert={!right}>
         <Cast
+          mine={mine}
+          personas={personas}
           ask={ask}
           report={() => show('providerError')}
           edit={edit}

@@ -23,7 +23,8 @@
 .gateBanner,.stageCover{display:block;border:1px solid var(--accent-border);border-radius:3px}
 .gateBanner{height:104px;margin-top:8px}
 .stageCover{width:60px;height:46px}
-.gateLang{font:12px var(--mono);border:1px solid var(--border-strong);color:var(--paper);background:transparent;padding:6px 9px}
+.gateLang{font:12px var(--mono);border:1px solid var(--border-strong);border-radius:3px;color:var(--paper);background:transparent;padding:6px 9px}
+.soloInspector .providerList .caption{margin:4px 0 10px}
 .gateLang svg{width:14px;height:14px}
 .gateBack{margin-top:8px}
 .gatePanel:has(.gateBanner){padding-block:15px}
@@ -35,6 +36,10 @@
 .seatText small span{display:block}
 .seatText small span:first-child{white-space:normal;overflow-wrap:anywhere}
 .seatEdit{padding:4px}
+.seatPersona label,.seatPersona .field,.seatPersona .avatarLabel{margin-top:0}
+.seatPersona .groupAvatars{flex-wrap:wrap}
+.seatPersona small{line-height:1.55}
+.seatPersona textarea{resize:vertical;min-height:72px}
 .seatEdit svg{width:14px}
 .groupSlot.targetSlot{border-color:var(--accent)}
 .gatePanel.welcome,.gatePanel.soloGate{width:min(820px,100%)}

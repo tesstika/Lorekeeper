@@ -83,6 +83,79 @@ it('prefers real LAN adapters and skips reserved, link-local, VPN and TUN addres
   expect(lanAddress({ ...fake, wifi: rows('10.5.0.2', '192.168.1.70') })).toBe('192.168.1.70')
   expect(lanAddress({ ...fake, wifi: rows('172.16.8.8') })).toBe('172.16.8.8')
 })
+it('broadcasts human persona edits to both viewers and uses the new identity in the next AI turn', async () => {
+  const { owner, db, request, events, prefix, joinGuest, act } = await boot()
+  const token = session(await joinGuest())
+  const host = await events(),
+    guest = await events(token)
+  const room: Room = await host('snapshot')
+  await guest('snapshot')
+  const [mira, ai, , alex] = room.members
+  const edit = (id: string, data: object, cookie: string) =>
+    request(prefix + 'members/' + id, cookie, data, {}, 'PATCH')
+  const update = {
+    name: 'Nora',
+    title: 'Keeper of dusk',
+    pronouns: 'she/her',
+    appearance: 'A star-shaped brooch',
+    avatar: '/2.webp'
+  }
+  expect((await edit(alex.id, update, token)).ok).toBe(true)
+  for (const read of [host, guest])
+    expect((await read('change')).members[3]).toMatchObject({ ...update, id: alex.id, role: 'guest' })
+  expect((await edit(mira.id, { name: 'Lena' }, owner)).ok).toBe(true)
+  expect((await guest('change')).members[0]).toMatchObject({
+    name: 'Lena',
+    title: mira.title,
+    avatar: mira.avatar,
+    role: 'host'
+  })
+  expect((await edit(alex.id, { title: 'Keeper of dawn' }, owner)).ok).toBe(true)
+  expect((await guest('change')).members[3]).toMatchObject({ ...update, title: 'Keeper of dawn' })
+  expect(db.snapshot().state.personas[0].name).toBe('Mira')
+  expect(db.db.prepare('select name,appearance from lobby_members where id=?').get(alex.id)).toMatchObject({
+    name: 'Nora',
+    appearance: update.appearance
+  })
+  expect((await act({ type: 'message', text: 'Good morning' }, token)).ok).toBe(true)
+  expect((await host('message')).messages[0]).toMatchObject({ senderName: 'Nora', senderAvatar: '/2.webp' })
+  let messages: { content: string }[] = []
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    messages = JSON.parse(String(init.body)).messages
+    return new Response('{"message":{"content":"Hello"}}\n')
+  })
+  await act({ type: 'speak', id: ai.id })
+  await host('done')
+  expect(messages[0].content).toContain('Nora · guest · Keeper of dawn · she/her · A star-shaped brooch')
+  expect(messages[0].content).toContain('Lena · host')
+  expect(messages.at(-1)?.content).toBe('[Nora]: Good morning')
+})
+it('prevents cross-seat edits, private media injection, duplicate names and edits after archive', async () => {
+  const { owner, db, request, events, prefix, joinGuest, act } = await boot(5)
+  const token = session(await joinGuest())
+  await joinGuest('Kai')
+  const room: Room = await (await events())('snapshot')
+  const [host, ai, , guest, other] = room.members
+  const edit = (id: string, data: object, cookie = token) =>
+    request(prefix + 'members/' + id, cookie, data, {}, 'PATCH')
+  for (const p of [host, ai, other]) expect((await edit(p.id, { name: 'Stolen' })).status).toBe(403)
+  expect((await edit(guest.id, { name: 'Stolen' }, '')).status).toBe(403)
+  expect((await edit(ai.id, { name: 'Wrong' }, owner)).status).toBe(403)
+  expect((await edit(guest.id, { name: '  MIRA ' })).status).toBe(409)
+  expect((await edit(guest.id, { name: ' ' })).status).toBe(400)
+  expect((await edit(guest.id, { role: 'host' })).status).toBe(400)
+  const path = await db.upload(readFileSync('public/1.webp'))
+  expect((await edit(guest.id, { avatar: path })).status).toBe(403)
+  const { state, revision } = db.snapshot()
+  state.personas[0].avatar = path
+  db.save(state, revision)
+  expect((await edit(guest.id, { avatar: path })).status).toBe(403)
+  expect((await edit(guest.id, { avatar: path }, owner)).ok).toBe(true)
+  expect((await edit(guest.id, { avatar: path, pronouns: 'they/them' })).ok).toBe(true)
+  await act({ type: 'archive' })
+  expect((await edit(guest.id, { name: 'Closed' })).status).toBe(409)
+  expect((await edit(host.id, { name: 'Closed' }, owner)).status).toBe(409)
+})
 it('atomically edits the cast, preserves guest tokens, enforces capacity and broadcasts updates', async () => {
   const { joinGuest, events, patch, db, request, prefix } = await boot()
   const token = session(await joinGuest())
