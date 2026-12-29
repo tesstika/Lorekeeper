@@ -1,5 +1,4 @@
-.lobbyNav{margin:10px 16px 0;padding:8px 13px;color:var(--secondary);background:var(--accent-tint);gap:12px}
-.lobbyNav span,.forgeRoster .caption button,.gateBrand button,.groupReading .tools button{margin-left:auto}
+.forgeRoster .caption button,.gateBrand button,.groupReading .tools button{margin-left:auto}
 .groupShelf{width:min(590px,100%);margin:4vh auto}
 .groupShelf .section,.gatePanel{background:radial-gradient(ellipse at top,var(--accent-tint),transparent 64%),var(--panel);text-align:center;border:1px solid var(--accent-border)}
 .groupShelf .section h2{justify-content:center;margin:10px 0;font-size:26px}
@@ -11,6 +10,64 @@
 .groupLink span{flex:1;font:20px var(--serif);overflow-wrap:anywhere}
 .groupLink small{display:block;margin-top:3px}
 .groupLink svg{color:var(--secondary)}
+.groupLink:has(.cover){position:relative;display:block;padding:0;overflow:hidden}
+.groupLink .cover{aspect-ratio:auto;height:200px}
+.groupLink .cover img{left:0;top:0;object-position:50% 32%}
+.groupLink .cover:after{inset:30% 0 0;background:linear-gradient(transparent,var(--panel))}
+.groupLink .cover+span{display:block;position:relative;margin:-38px 48px 0 20px;padding-bottom:18px;font-size:24px}
+.groupLink .cover~svg{position:absolute;bottom:28px;right:24px}
+.coverField{margin:14px 0 0;position:relative}
+.coverField>button:first-of-type{overflow:hidden;width:100%;height:88px;padding:0;border:1px dashed var(--border-strong);color:var(--accent);background:var(--input)}
+.coverField img,.gateBanner,.stageCover{width:100%;height:100%;object-fit:cover;object-position:50% 32%}
+.coverField .icon{position:absolute;right:6px;top:6px;background:var(--panel)}
+.gateBanner,.stageCover{display:block;border:1px solid var(--accent-border);border-radius:3px}
+.gateBanner{height:104px;margin-top:8px}
+.stageCover{width:60px;height:46px}
+.gateLang{font:12px var(--mono);border:1px solid var(--border-strong);color:var(--paper);background:transparent;padding:6px 9px}
+.gateLang svg{width:14px;height:14px}
+.gateBack{margin-top:8px}
+.gatePanel:has(.gateBanner){padding-block:15px}
+.gatePanel:has(.gateBanner) :is(.gateBrand,.sideCaption){margin-block:5px}
+.gatePanel:has(.gateBanner) label{margin-top:7px}
+.sharing p{color:var(--dim);margin-top:6px;font-size:12px}
+.sharing small{display:block;overflow-wrap:anywhere;margin-top:9px}
+.ownerCopy{margin-top:18px;color:var(--accent)}
+.seatText small span{display:block}
+.seatText small span:first-child{white-space:normal;overflow-wrap:anywhere}
+.seatEdit{padding:4px}
+.seatEdit svg{width:14px}
+.groupSlot.targetSlot{border-color:var(--accent)}
+.gatePanel.welcome,.gatePanel.soloGate{width:min(820px,100%)}
+.welcomeChoices,.soloSetup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:25px}
+.welcomeChoices section{border:1px solid var(--line);background:var(--panel);padding:26px 18px;display:flex;flex-direction:column;align-items:center}
+.welcomeChoices section:only-child{grid-column:1/-1}
+.welcomeChoices section>svg{width:36px;height:36px;color:var(--secondary);margin-bottom:14px}
+.welcomeChoices section p{margin:12px 0 22px}
+.welcomeChoices .joinCode,.welcomeChoices .primary{margin:auto 0 0;padding-top:9px;border-top:0}
+.welcomeChoices .joinCode input:not([type=checkbox]){width:110px}
+.welcomeChoices .primary{width:auto;padding-inline:24px}
+.soloSetup{text-align:left;margin:12px 0}
+.soloSetup label:first-child{margin:0}
+.soloSetup .cover{overflow:hidden;border:1px solid var(--accent-border)}
+.savedSolo,.soloActions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.guestSolo{position:relative;height:100dvh}
+.guestSolo .tools button{margin-left:auto}
+.guestSolo .byline small{overflow-wrap:anywhere}
+@media(max-width:740px){
+ .welcomeChoices,.soloSetup{grid-template-columns:minmax(0,1fr)}
+ .welcomeChoices section{padding:14px}
+ .welcomeChoices section p{margin:8px 0 12px}
+ .guestSolo header{height:auto;flex-wrap:wrap;padding:9px}
+ .guestSolo header .headline{min-width:55%}
+ .guestSolo header button{font-size:11px;padding:5px}
+ .guestSolo .byline{flex-wrap:wrap}
+ .exitRoom span{display:none}
+ .exitRoom,.groupReading .gateLang{padding:5px}
+ .groupReading .gateLang svg{display:none}
+ .stageCover{width:36px;height:36px}
+ .groupReading header .headline h2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:15px}
+ .groupReading header .metadata{display:none}
+}
 .groupForge{width:min(985px,100%)}
 .forgeGrid{display:grid;grid-template-columns:30% minmax(0,1fr);gap:24px;padding-bottom:8px}
 .forgeSetup label:first-child{margin:0}
@@ -23,14 +80,15 @@
 .groupTabs{gap:4px;background:var(--input);padding:4px;margin-top:5px;border:1px solid var(--line)}
 .groupTabs button{flex:1;padding:7px 4px;color:var(--dim);background:transparent;border-color:transparent}
 .groupTabs button[aria-pressed=true],.groupAvatars button[aria-pressed=true],.cue,.inviteChip{border-color:var(--accent-border);background:var(--accent-tint);color:var(--accent)}
-.groupAvatars{margin:14px 0;justify-content:center}
-.groupAvatars button{padding:3px;background:var(--input)}
-.groupAvatars :is(img,svg){display:block;width:45px;height:45px;object-fit:cover}
+.avatarLabel{text-align:center;color:var(--dim);font-size:12px;margin:12px 0 6px}
+.groupAvatars{margin:0;justify-content:center}
+.groupAvatars button{width:48px;height:48px;padding:2px;background:var(--input)}
+.groupAvatars :is(img,svg){display:block;width:42px;height:42px;object-fit:cover}
 .gate{position:relative;align-items:center;overflow-y:auto;height:100dvh;padding:24px;background:radial-gradient(ellipse at center,var(--accent-tint),transparent 65%)}
 .gatePanel,.gate>button{margin:auto}
 .gatePanel{width:min(456px,100%);padding:24px 36px 32px;overflow-wrap:anywhere;box-shadow:0 20px 70px #0007}
 .gateBrand{color:var(--accent);font:550 22px var(--serif);margin-bottom:18px}
-.gateBrand svg{width:31px;height:31px}
+.gateBrand>svg{width:31px;height:31px}
 .gateBrand button{font:13px var(--mono)}
 .gatePanel .sideCaption{display:block;margin:20px auto 8px;color:var(--secondary)}
 .gatePanel h1{font-size:30px}
@@ -76,7 +134,9 @@
  .roomWrap.right{grid-template-columns:minmax(0,1fr) 0}
 }
 @media(max-width:900px){
- .lobbyNav{margin-top:6px;padding:7px 12px;font-size:12px}
+ .rail nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .rail nav button{grid-column:span 3}
+ .rail nav button:nth-child(n+3){grid-column:span 2;flex-direction:column;justify-content:center;gap:3px;font-size:11px;padding:5px 1px}
  .forgeGrid{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:640px){
@@ -92,6 +152,10 @@
  .groupReading .metadata span{display:none}
  .groupReading header .icon{padding:5px}
  .inviteChip{padding:7px;font-size:11px;gap:5px}
- .groupReading .byline{flex-wrap:wrap}
+ .groupReading .byline{flex-wrap:wrap;margin-bottom:4px}
+ .groupReading article{padding:10px 0}
+ .groupReading .composer textarea{height:52px;padding-top:12px}
+ .groupReading .prose{line-height:1.5}
+ .groupReading .groupPremise{padding-bottom:12px}
  .groupCast .groupSeat{padding:9px 4px}
 }

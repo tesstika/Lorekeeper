@@ -6,7 +6,9 @@ Use Node.js 24.12 or newer. Run `npm ci`, `npm run build`, and `npm run build:se
 
 Open the **private studio link** printed in the terminal. The Windows launcher opens this link automatically. The link authorizes the browser to manage the entire library. Keep it private. The browser removes the fragment and keeps an HttpOnly owner cookie. A new server process issues a fresh sign-in link. Previously authorized browsers retain their session.
 
-If the server picked a VPN or virtual network adapter, replace the host in your private link with the address your friends can reach. For a hosted deployment, use your HTTPS origin and preserve the original Host header when forwarding requests. Forward event streams without buffering. Each room uses one server process for subscriptions and the turn queue. Plain HTTP does not encrypt traffic. Use it only on a trusted LAN.
+To pair **your own phone** on the same trusted Wi-Fi, start with `npm run start:lan`. Open **Settings → Studio & Sharing** in the authorized browser, copy **Private Owner LAN Link** and open it on the phone. Check that the address belongs to the host's Wi-Fi or Ethernet adapter if it has several networks. Never send anyone a URL containing `#owner=`. Plain HTTP does not encrypt traffic.
+
+For a hosted deployment, use your HTTPS origin and preserve the original Host header when forwarding requests. Forward event streams without buffering. Each room uses one server process for subscriptions and the turn queue.
 
 ## Invite players
 
@@ -17,8 +19,45 @@ If the server picked a VPN or virtual network adapter, replace the host in your 
 
 Closing a guest tab marks that player offline and retains their seat for reconnection. Leaving the room or removing a guest releases the seat. Rotate the invitation to invalidate the old link and lock the lobby to block new joins. Archiving makes the transcript read-only.
 
+Use **Edit lobby** in the inspector to change the title, opening, seat count, cover or turn mode. A pencil beside an AI opens its settings. Keep at least one AI, stop an active speaker before replacing it and free occupied seats before shrinking the room. Changes appear for everyone. Anyone with the invitation can see the title, occupancy and a small cover preview. Full covers require room access.
+
 Room data and completed messages are saved in the studio SQLite database. Presence, typing, queued turns and unfinished responses are temporary. Guests can see shared prose and the thinking veil. Keep private details out of shared prompts.
+
+## Guest solo play
+
+Guests can open the server home page or use **Leave lobby** and choose **Solo 1-on-1 RP**. Pick a character, enter a name and persona, then choose a provider, model and thinking mode. **New solo chat** also lists saved scenes for resuming or deleting. **Switch to Group Lobby** returns to the welcome screen.
+
+Solo history is saved in this browser profile's local storage for this exact server address. Anyone using the same profile can read it. Changing the tunnel address or clearing site data can make previous scenes unavailable. Requests pass through the host server to the chosen provider. Guest scenes do not enter the owner's chronicle library.
+
+**Guest solo is enabled by default.** Anyone who can reach the home page can view character names, portraits, descriptions, taglines and greetings, see available models and generate replies at the host's expense without an invite code. Review those fields before sharing. Disable **Allow guest 1-on-1 solo RP** under **Settings → Studio & Sharing** to block guest solo requests. A lobby lock only controls group joins.
+
+## Play from another house
+
+Use the port printed by Lorekeeper if it differs from 3000. Your friend needs the address reachable from their device and the six-character room code for group play. An address copied from the host's browser may point to a network the friend cannot reach.
+
+### Porthole (Steam)
+
+1. Both players should use compatible [Porthole builds](https://store.steampowered.com/news/app/4963920/view/715672270074282100). On the host PC, run `npm start` and confirm that `http://127.0.0.1:3000/` opens locally.
+2. Share a TCP forward in Porthole to the host's `127.0.0.1:3000` and invite your friend. Forward only the Lorekeeper port.
+3. Your friend accepts and opens the **local address shown on their PC**, for example `http://127.0.0.1:3000/`. If that port is in use, choose a different local port and use it in the browser.
+4. They enter the group code or choose solo play. A connection forwarded from loopback still requires the owner's HttpOnly cookie to access the studio. Stop forwarding when the session ends.
+
+### Cloudflare Quick Tunnel for phones
+
+Start Lorekeeper with `npm start`. With [cloudflared installed](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), run this command in a second terminal and keep it open.
+
+```sh
+cloudflared tunnel --url http://localhost:3000
+```
+
+Send the generated HTTPS address to your friend. They can open it in a phone browser and enter the code, or follow a link like `https://example.trycloudflare.com/lobby/K7M4P2` with the actual hostname and code. The URL is public. Review guest solo access first and stop the tunnel with Ctrl+C afterward.
+
+[Quick Tunnels do not support server-sent events](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). On `*.trycloudflare.com`, the stage refreshes snapshots about every 1.2 seconds. Replies may arrive in batches. Use Porthole or Tailscale for live token streaming.
+
+### Tailscale
+
+Install Tailscale on both devices. Run `npm run start:lan` on the host. In the Tailscale admin console, [share just the host machine](https://tailscale.com/docs/features/sharing) with the friend and have them accept. Restrict access with Tailscale policy and the host firewall to TCP port 3000 for the intended devices. Your friend opens `http://<host-tailscale-ip>:3000/` using the host's Tailscale address, then enters the code or chooses solo. Revoke the share when it is no longer needed.
 
 ## Verification
 
-Run `npm test` and `npm run verify` after building. Set `CAMOUFOX_PATH` when the Camoufox executable is outside the default cache. Set `GROUP_ONLY=1` to run the two-context lobby checks separately. Run `node scripts/verify-group-http.mjs` to exercise a non-secure origin with Chromium on loopback.
+Run `npm test` and `npm run verify` after building. Set `CAMOUFOX_PATH` when the Camoufox executable is outside the default cache. Set `GROUP_ONLY=1` to run the two-context lobby checks separately. Run `node scripts/verify-group-http.mjs` to exercise a non-secure origin with Chromium on loopback. Set `TEST_POLLING=1` to simulate a Quick Tunnel hostname locally.

@@ -142,6 +142,8 @@ export async function verifyGroup(browser, name, out) {
       .fill('*The bells of the lower city ring beneath the waves. A single lantern burns in the tower above the tide.*')
     await host.locator('.groupSlot input').first().fill('Follow the ink to the old bridge.')
     await host.locator('.groupSlot input').last().fill('Keep watch over the stairwell.')
+    await host.locator('.coverField input').setInputFiles('public/0.webp')
+    await host.waitForSelector('.coverField img')
     await host.mouse.move(2, 2)
     await check(host, 'forge', 'lobby-forge-1440')
     await click('.modalFoot .primary')
@@ -156,9 +158,29 @@ export async function verifyGroup(browser, name, out) {
     await guest.locator('.gatePanel input').nth(1).fill('Keeper of the tide')
     await guest.locator('.gatePanel input').nth(2).fill('they / them')
     await check(guest, 'gate', 'lobby-guest-join-1440')
+    assert.deepEqual(
+      await guest
+        .locator('.groupAvatars button')
+        .evaluateAll((nodes) => nodes.map((el) => [el.offsetWidth, el.offsetHeight])),
+      Array(4).fill([48, 48])
+    )
     await guest.locator('.gatePanel .primary').click()
     await host.waitForSelector('[data-seat="Alex"] .online')
+    await host.goto(url + '/lobby/' + code)
+    await host.waitForSelector('[data-action=edit-lobby]')
     assert.equal(await host.locator('.groupSeat').count(), 4)
+    await click('[data-seat="Seren Vale"] .seatEdit')
+    await host.waitForSelector('.targetSlot')
+    await host.locator('.forgeSetup input').first().fill('The Drowned Observatory · II')
+    await host.locator('.toast').waitFor({ state: 'detached' })
+    await check(host, 'edit', 'lobby-edit-1440')
+    await click('.modalFoot .primary')
+    await guest.getByText('The Drowned Observatory · II', { exact: true }).waitFor()
+    await guest.waitForSelector('.stageCover')
+    await click('[data-action=edit-lobby]')
+    await host.locator('.forgeSetup input').first().fill('The Drowned Observatory')
+    await click('.modalFoot .primary')
+    await guest.getByText('The Drowned Observatory', { exact: true }).waitFor()
     for (const [p, line] of [
       [host, 'I spread the chart across the stone. “Does anyone recognize this coast?”'],
       [guest, '“That is the old crossing.” I trace the faded outline of a bridge.']
@@ -187,7 +209,15 @@ export async function verifyGroup(browser, name, out) {
       await host.setViewportSize(viewport)
       for (const l of ['en', 'ru']) {
         await lang(l)
-        await check(host, 'stage', viewport === desktop ? 'lobby-stage-host-1440' + (l === 'ru' ? '-ru' : '') : null)
+        await check(
+          host,
+          'stage',
+          viewport === desktop
+            ? 'lobby-stage-host-1440' + (l === 'ru' ? '-ru' : '')
+            : viewport.width === 390 && l === 'en'
+              ? 'lobby-mobile-stage-390'
+              : null
+        )
         if (viewport.width < 1200) {
           await host.getByTitle(labels[l].groupCast).click()
           await check(host, 'director', l === 'en' && viewport.width === 390 ? 'lobby-mobile-390' : null)
@@ -198,6 +228,9 @@ export async function verifyGroup(browser, name, out) {
     await host.setViewportSize(desktop)
     await wait(550)
     await lang('en')
+    await host.getByTitle('Lobbies', { exact: true }).click()
+    await host.waitForSelector('.groupLink .cover img')
+    await check(host, 'directory', 'lobby-directory-1440')
     for (const theme of ['moss', 'velvet', 'abyssal', 'grimoire']) {
       await click('[data-nav=settings]')
       await click('[data-theme-pick=' + theme + ']')
@@ -208,6 +241,39 @@ export async function verifyGroup(browser, name, out) {
       assert.equal(await host.locator('html').getAttribute('data-theme'), theme)
       await check(host, theme, theme === 'grimoire' ? 'lobby-grimoire-1440' : null)
     }
+    await guest.locator('.exitRoom').click()
+    await guest.waitForSelector('[data-action=solo]')
+    await check(guest, 'welcome', 'lobby-guest-welcome-1440')
+    await guest.locator('[data-action=solo]').click()
+    await guest.locator('.soloSetup input').first().fill('Alex')
+    await guest.locator('.soloSetup .primary').click()
+    async function finishReply() {
+      await guest.waitForSelector('.guestSolo article.live')
+      await guest.locator('article.live').filter({ hasText: 'Seren tilts' }).waitFor()
+      finish()
+      await guest.locator('article:not(.live)').filter({ hasText: 'last bridge' }).waitFor()
+    }
+    await guest.locator('.guestSolo textarea').fill('“Show me where the map ends.”')
+    await guest.locator('.tools button').click()
+    await finishReply()
+    await guest.locator('article.user .actions button').click()
+    await guest.locator('article.user textarea').fill('I turn the map toward the lantern. “How much time do we have?”')
+    await guest.locator('.soloActions .primary').click()
+    await finishReply()
+    await guest.mouse.move(2, 2)
+    await check(guest, 'solo', 'lobby-guest-solo-1440')
+    await guest.getByText('New solo chat').click()
+    await guest.locator('.savedSolo button').first().click()
+    await guest.getByText(/How much time/).waitFor()
+    await guest.getByText('Switch to Group Lobby').click()
+    await guest.waitForSelector('[data-action=solo]')
+    assert(!guestPaths.includes('/api/state'))
+    await click('[data-nav=settings]')
+    await host.waitForSelector('.ownerCopy')
+    await click('.sharing [role=switch]')
+    await guest.locator('[data-action=solo]').waitFor({ state: 'detached' })
+    await click('.sharing [role=switch]')
+    await guest.waitForSelector('[data-action=solo]')
     await click('[data-nav=chronicles]')
     await wait(1400)
     record.after = await ambientTimers(host, name)

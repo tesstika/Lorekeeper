@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { Storage } from '../server/storage'
-import { appFor } from '../server/main'
+import { appFor, lanAddress } from '../server/main'
 import { starter } from '../server/seed'
 import { ollamaModel } from '../src/domain/capabilities'
 import type { Room } from '../src/domain/groupPrompt'
@@ -29,9 +29,9 @@ async function boot(maxParticipants = 4) {
   db.put('Ollama', [ollamaModel('qwen3:8b', { capabilities: ['thinking'] })])
   const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/'
   const native = fetch
-  const request = (path: string, cookie = '', data?: object, headers = {}) =>
+  const request = (path: string, cookie = '', data?: object, headers = {}, method?: string) =>
     native(base + path, {
-      method: data ? 'POST' : 'GET',
+      method: method ?? (data ? 'POST' : 'GET'),
       headers: { cookie, 'X-Lorekeeper': '1', 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(data),
       signal: AbortSignal.timeout(6000)
@@ -72,8 +72,128 @@ async function boot(maxParticipants = 4) {
       }
     }
   }
-  return { db, dir, request, owner, create, code, prefix, joinGuest, act, events }
+  const patch = (data: object, cookie = owner) => request('lobbies/' + code, cookie, data, {}, 'PATCH')
+  return { db, dir, request, owner, create, code, prefix, joinGuest, act, events, patch, base }
 }
+it('prefers real LAN adapters and skips reserved, link-local, VPN and TUN addresses', () => {
+  const rows = (...ips: string[]) =>
+    ips.map((address) => ({ address, internal: false, family: 'IPv4' as const, netmask: '', mac: '', cidr: null }))
+  const fake = { Ethernet: rows('198.18.0.1', '198.19.255.1', '169.254.1.1', '100.64.1.1'), tun0: rows('192.168.3.4') }
+  expect(lanAddress(fake)).toBe('127.0.0.1')
+  expect(lanAddress({ ...fake, wifi: rows('10.5.0.2', '192.168.1.70') })).toBe('192.168.1.70')
+  expect(lanAddress({ ...fake, wifi: rows('172.16.8.8') })).toBe('172.16.8.8')
+})
+it('atomically edits the cast, preserves guest tokens, enforces capacity and broadcasts updates', async () => {
+  const { joinGuest, events, patch, db, request, prefix } = await boot()
+  const token = session(await joinGuest())
+  const reader = await events(token),
+    initial: Room = await reader('snapshot')
+  const [, a, b] = initial.members
+  expect((await patch({ title: 'No' }, token)).status).toBe(403)
+  expect((await patch({ maxParticipants: 3 })).status).toBe(409)
+  expect((await patch({ aiMembers: [] })).status).toBe(400)
+  expect(
+    (
+      await patch({
+        title: 'New',
+        scenario: 'Rain',
+        turnMode: 'queue',
+        maxParticipants: 5,
+        aiMembers: [
+          { id: a.id, provider: 'UnoRouter', model: 'gpt-5', thinkingMode: 'budget', directorNote: 'Watch' },
+          { id: b.id }
+        ]
+      })
+    ).ok
+  ).toBe(true)
+  const updated = await reader('change')
+  expect(updated).toMatchObject({ title: 'New', scenario: 'Rain', turnMode: 'queue', maxParticipants: 5 })
+  expect(updated.members[1]).toMatchObject({
+    id: a.id,
+    provider: 'UnoRouter',
+    model: 'gpt-5',
+    thinkingMode: 'budget',
+    note: 'Watch'
+  })
+  expect((await patch({ aiMembers: [{ id: a.id, characterId: 'rowan' }] })).ok).toBe(true)
+  const change = await reader('change')
+  expect(change.members[1]).toMatchObject({ id: a.id, name: 'Kael Thorn' })
+  expect(change.members).toHaveLength(3)
+  expect(change.scenario).toBe('Rain')
+  expect((await patch({ aiMembers: [{ id: a.id }, roster[0]] })).ok).toBe(true)
+  expect((await reader('change')).members).toHaveLength(4)
+  expect((await request(prefix + 'snapshot', token)).ok).toBe(true)
+  expect(db.db.prepare('select count(*) as n from lobby_members').get()?.n).toBe(4)
+})
+it('stores WebP covers, scopes the full image and exposes only a small invitation preview', async () => {
+  const { owner, base, patch, joinGuest, prefix, request, create } = await boot()
+  const token = session(await joinGuest())
+  const upload = (cookie: string) =>
+    fetch(base + 'lobbies/cover', {
+      method: 'POST',
+      headers: { cookie, 'Content-Type': 'application/octet-stream', 'X-Lorekeeper': '1' },
+      body: readFileSync('public/0.webp')
+    })
+  expect((await upload(token)).status).toBe(403)
+  const { cover } = await (await upload(owner)).json()
+  expect((await patch({ cover })).ok).toBe(true)
+  expect((await request(prefix + 'cover')).status).toBe(403)
+  const other = await create({ ...config, cover })
+  expect((await request('lobbies/' + other + '/cover', token)).status).toBe(403)
+  const image = await request(prefix + 'cover', token)
+  expect(image.headers.get('content-type')).toBe('image/webp')
+  const full = Buffer.from(await image.arrayBuffer())
+  const gate = await (await request(prefix + 'gate')).json()
+  expect(gate.seats).toBe(4)
+  expect(gate.banner).toMatch(/^data:image\/webp;base64,/)
+  expect(Buffer.from(gate.banner.split(',')[1], 'base64').length).toBeLessThan(full.length)
+  expect((await patch({ cover: null })).ok).toBe(true)
+  expect((await request(prefix + 'cover', token)).status).toBe(404)
+})
+it('keeps loopback guest solo separate from the owner, checks enabled models and respects opt-out', async () => {
+  const { owner, db, request } = await boot()
+  const { state, revision } = db.snapshot()
+  state.characters[0].notes = 'private note'
+  state.characters[0].system_prompt = 'secret rules'
+  state.template = 'host template'
+  db.save(state, revision)
+  for (const path of ['state', 'sharing', 'lobbies']) expect((await request(path)).status).toBe(403)
+  expect((await (await request('sharing', owner)).json()).link).toContain('#owner=private-test')
+  const catalog = await (await request('guest/catalog')).json()
+  expect(catalog.models.map((m: { provider: string }) => m.provider)).toEqual(['OpenRouter', 'Ollama'])
+  expect(JSON.stringify(catalog)).not.toMatch(
+    /secret|host template|The Starless Atlas|private note|overrides|allowGuestSolo|private-test/
+  )
+  const input = {
+    characterId: 'vesper',
+    name: 'Alex',
+    provider: 'OpenRouter',
+    model: starter.id,
+    thinkingMode: 'high',
+    messages: [{ role: 'user', text: 'Hi there' }]
+  }
+  expect((await request('guest/generate', '', { ...input, model: 'other' })).status).toBe(400)
+  expect((await request('guest/generate', '', { ...input, messages: [{ role: 'system', text: 'test' }] })).status).toBe(
+    400
+  )
+  let body = ''
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    body = String(init.body)
+    return new Response('data: {"choices":[{"delta":{"reasoning":"plan","content":"Good evening"}}]}\n\n')
+  })
+  const generated = await (await request('guest/generate', '', input)).text()
+  expect(generated).toMatch(/thought_delta.*plan/)
+  expect(generated).toMatch(/delta.*Good evening/)
+  expect(generated).toContain('done')
+  expect(generated + body).not.toMatch(/secret|private note|host template|The Starless Atlas/)
+  expect(body).toContain('Alex')
+  expect(db.snapshot().revision).toBe(revision + 1)
+  state.allowGuestSolo = false
+  db.save(state, revision + 1)
+  expect((await request('guest/catalog')).status).toBe(403)
+  expect((await request('guest/generate', '', input)).status).toBe(403)
+  expect((await (await request('guest/status')).json()).enabled).toBe(false)
+})
 it('guards every studio route and validates capacity, character slots and guest tokens', async () => {
   const { db, request, owner, create, code, prefix, joinGuest, act } = await boot()
   expect(code).toMatch(/^[A-HJKMNP-Z2-9]{6}$/)
@@ -242,7 +362,7 @@ it('streams joins, presence, typing, messages, edits, deletes and AI tokens to t
   expect((await host('leave')).members).toHaveLength(3)
 })
 it('routes sequential turns, reconnects mid-stream and aborts the active request and queued turns', async () => {
-  const { act, events } = await boot()
+  const { act, events, patch } = await boot()
   const read = await events(),
     room: Room = await read('snapshot')
   const [, a, b] = room.members
@@ -264,6 +384,7 @@ it('routes sequential turns, reconnects mid-stream and aborts the active request
   await speak(a.id)
   expect(await read('delta')).toBe('partial')
   expect((await speak(b.id)).status).toBe(409)
+  expect((await patch({ aiMembers: [{ id: b.id }] })).status).toBe(409)
   expect(calls[0].url).toContain('openrouter.ai')
   expect(calls[0].body).toMatchObject({ model: starter.id, reasoning: { effort: 'high' } })
   expect((await (await events(undefined, '1'))('snapshot')).live.text).toBe('partial')

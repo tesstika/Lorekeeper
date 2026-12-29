@@ -10,7 +10,7 @@ type Snapshot=Awaited<ReturnType<typeof load>>
 export type View='chronicles'|'characters'|'personas'|'settings'|'lobbies'
 type Pending={chat:string;regenerate?:string;phase:Phase;reply:Version}
 export interface NewChatOptions {title?:string;persona?:string;personaNone?:boolean;greetingIndex?:number;generation?:Pick<Chat,'provider'|'model'|'mode'|'stepped'>}
-export function useController(initial:Snapshot){
+export function useController(initial:Snapshot,lobby?:string){
  const [snapshot,setSnapshot]=useState(initial)
  const {state:s,catalog}=snapshot
  const theme:Theme=isTheme(s.theme)?s.theme:'obsidian'
@@ -20,7 +20,8 @@ export function useController(initial:Snapshot){
  const discovery=useRef<Promise<void>|null>(null)
  const [settingsTarget,setSettingsTarget]=useState<'ollama'|'helper'|undefined>()
  const [notice,setNotice]=useState('')
- const [view,setView]=useState<View>('chronicles')
+ const [initialLobby,setInitialLobby]=useState(lobby)
+ const [view,setView]=useState<View>(lobby?'lobbies':'chronicles')
  const [left,setLeft]=useState(innerWidth>=1000)
  const [right,setRight]=useState(innerWidth>=1200)
  const [modal,show]=useState<ReactNode>(null)
@@ -79,6 +80,7 @@ export function useController(initial:Snapshot){
  return ()=>window.removeEventListener('resize',resize)
  },[])
  function navigate(view:View,target?:'ollama'|'helper'){
+ setInitialLobby(undefined)
  setSettingsTarget(target)
  setView(view);if(innerWidth<1000)setLeft(false)
  if(innerWidth<1200)setRight(false)
@@ -150,7 +152,7 @@ export function useController(initial:Snapshot){
  if(regenerateAfter)await runGeneration()
  }catch(e){error(e)}
  }
- return {s,theme,t,c,char,model,localStatus,localIssue,refreshLocal,applyLocal,settingsTarget,update,patch,snapshot,setSnapshot,view,navigate,left,setLeft,right,setRight,modal,show,notice,setNotice,error,newChat,send,editMessage,pending,stop:()=>controller.current?.abort()}
+ return {s,theme,t,c,char,model,localStatus,localIssue,refreshLocal,applyLocal,settingsTarget,update,patch,snapshot,setSnapshot,view,initialLobby,navigate,left,setLeft,right,setRight,modal,show,notice,setNotice,error,newChat,send,editMessage,pending,stop:()=>controller.current?.abort()}
 }
 type Controller=ReturnType<typeof useController>
 export const Studio=createContext<Controller>(null!)

@@ -264,10 +264,10 @@ for(const name of ['chromium','camoufox']){
  const box=selector=>{const {top,bottom}=document.querySelector(selector).getBoundingClientRect();return [top,bottom]}
  const nav=[...document.querySelectorAll('.rail nav button')].map(el=>el.getBoundingClientRect())
  return {entries:box('.entries'),third:box('.entry:nth-child(3)'),scene:box('.nocturne'),moon:box('.crescent'),
- footer:box('.foot'),navRows:[...new Set(nav.map(r=>r.top))],navColumns:[...new Set(nav.map(r=>r.left))]}
+ footer:box('.foot'),navRows:[...new Set(nav.map(r=>r.top))],navLayout:[...new Set(nav.map(r=>r.top))].map(y=>nav.filter(r=>r.top===y).length)}
  })
  assert.equal(bounds.navRows.length,2)
- assert.equal(bounds.navColumns.length,2)
+ assert.deepEqual(bounds.navLayout,[2,3])
  assert(bounds.entries[1]-bounds.entries[0]>=180)
  assert(bounds.third[1]<=bounds.entries[1])
  assert.equal(bounds.scene[1]-bounds.scene[0],104)

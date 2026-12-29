@@ -1,3 +1,4 @@
+import {guestRoutes} from './guest.ts'
 import {networkInterfaces} from 'node:os'
 import {randomBytes} from 'node:crypto'
 import {ownerAccess} from './access.ts'
@@ -18,7 +19,14 @@ import {importOld} from './import.ts'
 import type {Emit} from './stream.ts'
 const provider=z.enum(providers)
 const person=z.looseObject({name:z.string(),id:z.string(),description:z.string(),avatar:z.string().regex(/^\/(media\/[a-f0-9]{32}\.png|[012]\.webp)$/).optional()})
-const studio=z.looseObject({characters:z.array(person),personas:z.array(person),chats:z.array(z.looseObject({id:z.string(),provider,model:z.string(),messages:z.array(z.looseObject({text:z.string(),role:z.enum(['user','assistant','system'])}))})),language:z.enum(['en','ru']),theme:z.enum(themeIds).optional(),presets:z.array(z.object({id:z.string()})),template:z.string()})
+const studio=z.looseObject({allowGuestSolo:z.boolean().optional(),characters:z.array(person),personas:z.array(person),chats:z.array(z.looseObject({id:z.string(),provider,model:z.string(),messages:z.array(z.looseObject({text:z.string(),role:z.enum(['user','assistant','system'])}))})),language:z.enum(['en','ru']),theme:z.enum(themeIds).optional(),presets:z.array(z.object({id:z.string()})),template:z.string()})
+export function lanAddress(interfaces=networkInterfaces()){
+ const candidates=Object.entries(interfaces).flatMap(([name,rows])=>{
+ if(/tun|tap|vpn|virtual|hyper-v|vmware|docker|wsl|tailscale|zerotier|wireguard|loopback|utun/i.test(name))return []
+ return (rows??[]).filter(x=>x.family==='IPv4'&&!x.internal).map(x=>x.address)
+ })
+ return candidates.find(ip=>ip.startsWith('192.168.'))??candidates.find(ip=>/^(10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip))??'127.0.0.1'
+}
 export function appFor(db:Storage,secret=randomBytes(32).toString('hex')){
  const app=express(), active=new Set<string>()
  app.disable('x-powered-by')
@@ -34,10 +42,13 @@ export function appFor(db:Storage,secret=randomBytes(32).toString('hex')){
  app.use(express.json({limit:'64mb'}),express.raw({type:'application/octet-stream',limit:'18mb'}))
  const owner=ownerAccess(app,db,secret)
  lobbyRoutes(app,db,owner)
+ guestRoutes(app,db)
  app.use(['/api','/media'],(req,res,next)=>{
  if(!owner(req))return res.status(403).json({error:'invalid'})
  next()
  })
+ app.get('/api/sharing',(req,res)=>res.json({link:'http://'+lanAddress()+':'+req.socket.localPort+'/#owner='+secret,lan:req.socket.localAddress!=='127.0.0.1'||process.argv.includes('--lan')}))
+ app.post('/api/lobbies/cover',async(req,res)=>res.json({cover:await db.uploadCover(req.body)}))
  app.get('/api/state',(_,res)=>res.json({...db.snapshot(),catalog:db.catalog(),version:db.get('version'),keys:providers.filter(p=>db.get('key/'+p))}))
  app.put('/api/state',(req,res)=>{
  studio.parse(req.body.state)
@@ -132,8 +143,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const secret=randomBytes(32).toString('hex')
  const server=appFor(new Storage(),secret).listen(port,host,()=>{
  const address=server.address() as {port:number}
- const lan=Object.values(networkInterfaces()).flat().find(x=>x?.family==='IPv4'&&!x.internal)
- const ownerHost=host==='0.0.0.0'&&lan?lan.address:'127.0.0.1'
+ const ownerHost=host==='0.0.0.0'?lanAddress():'127.0.0.1'
  const ownerUrl='http://'+ownerHost+':'+address.port+'/#owner='+secret
  console.log('Listening on http://'+host+':'+address.port)
  console.log('Private studio link (keep secret): '+ownerUrl)

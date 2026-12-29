@@ -32,6 +32,7 @@ export type GroupMessage = {
   editedAt?: number
 }
 export type Lobby = {
+  cover?: string|null
   id: string
   code: string
   title: string

@@ -6,6 +6,7 @@ import {
   Edit3,
   KeyRound,
   Lock,
+  LogOut,
   PanelRightClose,
   SendHorizontal,
   Sparkles,
@@ -97,7 +98,9 @@ function Line({
     </article>
   )
 }
+type EditLobby = (room: Room, id?: string) => void
 function Cast({
+  edit,
   room: r,
   t,
   act,
@@ -105,6 +108,7 @@ function Cast({
   close,
   back
 }: {
+  edit?: EditLobby
   room: Room
   t: T
   act: Act
@@ -156,12 +160,22 @@ function Cast({
                   </>
                 ) : (
                   <small className={r.typing.includes(p.id) ? 'shimmer' : ''}>
-                    {r.typing.includes(p.id)
-                      ? t('typingNow')
-                      : [t(p.role), p.title, p.pronouns].filter(Boolean).join(' · ')}
+                    {r.typing.includes(p.id) ? (
+                      t('typingNow')
+                    ) : (
+                      <>
+                        <span>{[t(p.role), p.pronouns].filter(Boolean).join(' · ')}</span>
+                        {p.title && <span>{p.title}</span>}
+                      </>
+                    )}
                   </small>
                 )}
               </div>
+              {host && open && ai && edit && (
+                <Icon className="icon seatEdit" title={t('edit') + ' · ' + p.name} onClick={() => edit(r, p.id)}>
+                  <Edit3 />
+                </Icon>
+              )}
               {host && open && ai && (
                 <button
                   className="cue"
@@ -229,6 +243,12 @@ function Cast({
         <section className="groupControls">
           {host ? (
             <>
+              {edit && (
+                <button data-action="edit-lobby" onClick={() => edit(r)}>
+                  <Edit3 />
+                  {t('editLobby')}
+                </button>
+              )}
               <button onClick={() => act({ type: 'lock', locked: !r.locked })}>
                 {r.locked ? <Unlock /> : <Lock />}
                 {t(r.locked ? 'unlockLobby' : 'lockLobby')}
@@ -260,8 +280,8 @@ function Cast({
     </aside>
   )
 }
-type Props = { t: T; code: string; nav: ReactNode; back: () => void; me?: string; ctrl?: boolean }
-export function Stage({ code: initial, me, t, nav, back, ctrl }: Props) {
+type Props = { edit?: EditLobby; t: T; code: string; nav: ReactNode; back: () => void; me?: string; ctrl?: boolean }
+export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
   const [code, setCode] = useState(initial),
     [room, set] = useState<Room>(),
     [right, toggle] = useState(innerWidth >= 1200)
@@ -275,6 +295,38 @@ export function Stage({ code: initial, me, t, nav, back, ctrl }: Props) {
     last = useRef(0)
   const path = 'lobbies/' + code + '/'
   useEffect(() => {
+    if (location.hostname.endsWith('.trycloudflare.com')) {
+      let endpoint = path + 'snapshot'
+      let alive = true,
+        timer: number
+      async function refresh() {
+        try {
+          const r: Room = await api(endpoint)
+          if (!alive) return
+          endpoint = 'lobbies/' + r.id + '/snapshot'
+          set(r)
+          online(true)
+          if (r.code !== code) {
+            if (me) history.replaceState(null, '', '/lobby/' + r.code)
+            setCode(r.code)
+            return
+          }
+        } catch (e) {
+          if (!alive) return
+          online(false)
+          if (e instanceof Error && ['invalid', 'missingLobby'].includes(e.message)) {
+            remove(true)
+            return
+          }
+        }
+        timer = window.setTimeout(refresh, 1200)
+      }
+      void refresh()
+      return () => {
+        alive = false
+        clearTimeout(timer)
+      }
+    }
     const stream = new EventSource('/api/' + path + 'events')
     const listen = (event: string, f: (data: any) => void) =>
       stream.addEventListener(event, (e) => f(JSON.parse((e as MessageEvent).data)))
@@ -385,11 +437,12 @@ export function Stage({ code: initial, me, t, nav, back, ctrl }: Props) {
       <main className="reading groupReading">
         <header>
           {nav}
-          {!me && (
+          {(!me || host) && (
             <Icon title={t('lobbies')} onClick={back}>
               <ArrowLeft />
             </Icon>
           )}
+          {room.cover && <img className="stageCover" alt="" src={'/api/lobbies/' + code + '/cover?v=' + room.cover} />}
           <div className="headline">
             <h2>{room.title}</h2>
             <div className="metadata">
@@ -399,6 +452,19 @@ export function Stage({ code: initial, me, t, nav, back, ctrl }: Props) {
               </small>
             </div>
           </div>
+          {!host && (
+            <button
+              className="exitRoom"
+              title={t('leaveLobby')}
+              onClick={async () => {
+                if (open) await act({ type: 'leave' })
+                back()
+              }}
+            >
+              <LogOut />
+              <span>{t('leaveLobby')}</span>
+            </button>
+          )}
           <button className="inviteChip" onClick={copy} title={t('inviteCopy')}>
             <Copy />
             {code}
@@ -493,7 +559,7 @@ export function Stage({ code: initial, me, t, nav, back, ctrl }: Props) {
         </div>
       </main>
       <div className="side end" inert={!right}>
-        <Cast t={t} room={room} host={host} close={() => toggle(false)} back={back} act={act} />
+        <Cast edit={edit} t={t} room={room} host={host} close={() => toggle(false)} back={back} act={act} />
       </div>
       {right && <div className="shade" onClick={() => toggle(false)} />}
       {notice && (

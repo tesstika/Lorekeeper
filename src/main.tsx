@@ -1,6 +1,6 @@
 import {createRoot} from 'react-dom/client'
 import {useState,useLayoutEffect,useRef,useEffect} from 'react'
-import {Plus,BookOpen,Users,ContactRound,Settings2,PanelLeft,PanelLeftClose,Search,Archive,ArchiveRestore,Trash2,Pencil,Globe,Flame,Ellipsis} from 'lucide-react'
+import {Plus,BookOpen,MessagesSquare,Users,ContactRound,Settings2,PanelLeft,PanelLeftClose,Search,Archive,ArchiveRestore,Trash2,Pencil,Globe,Flame,Ellipsis} from 'lucide-react'
 import {useController,useStudio,Studio} from './studio'
 import {Lobbies,Guest} from './components/Lobbies'
 import {api,load} from './api'
@@ -16,7 +16,7 @@ import {archiveSweep,disintegrate,reveal} from './motion/choreography'
 import type {Chat} from './domain/state'
 import './styles.css'
 import './lobbies.css'
-const views={chronicles:BookOpen,characters:Users,personas:ContactRound,settings:Settings2}
+const views={chronicles:BookOpen,lobbies:MessagesSquare,characters:Users,personas:ContactRound,settings:Settings2}
 function ChroniclePreview({chat}:{chat:Chat}){
  const {s,t}=useStudio()
  const character=s.characters.find(p=>p.id===chat.character)
@@ -52,8 +52,7 @@ function Rail(){
  const [query,filter]=useState(''),[status,choose]=useState('all')
  const list=s.chats.filter(q=>(q.title+' '+s.characters.find(a=>a.id===q.character)?.name).toLowerCase().includes(query.toLowerCase())&&(status==='all'||!!q.archived===(status==='archived')))
  return <aside className="rail"><header><Mark className="brandMark"/><h1>Lorekeeper</h1><Icon title={t('navigation')} onClick={()=>setLeft(false)}><PanelLeftClose/></Icon></header>
- <nav>{(Object.keys(views) as (keyof typeof views)[]).map(k=>{const Symbol=views[k];return <button key={k} data-nav={k} className={view===k?'selected':''} onClick={()=>navigate(k)}><Symbol/>{t(k)}</button>})}</nav>
- <button data-nav="lobbies" className={'lobbyNav '+(view==='lobbies'?'selected':'')} onClick={()=>navigate('lobbies')}><Users/>{t('lobbies')}<span>✦</span></button>
+ <nav>{(Object.keys(views) as (keyof typeof views)[]).map(k=>{const Symbol=views[k];return <button key={k} data-nav={k} className={(k==='lobbies'?'lobbyNav ':'')+(view===k?'selected':'')} onClick={()=>navigate(k)}><Symbol/>{t(k)}</button>})}</nav>
  <div className="library"><button className="primary" data-action="new-chronicle" onClick={()=>show(<PickCharacter/>)}><Plus/>{t('newChat')}</button>
  <div className="search"><Search/><input placeholder={t('search')} aria-label={t('search')} value={query} onChange={e=>filter(e.target.value)}/></div>
  <div className="tabs">{(['all','active','archived'] as const).map(k=><button key={k} aria-pressed={status===k} onClick={()=>choose(k)}>{t(k)}</button>)}</div></div>
@@ -87,19 +86,24 @@ function Layout(){
  <div className="shade" onClick={e=>{if(document.querySelector('[data-choice-portal]')||(e.target instanceof Element&&e.target.closest('[data-choice-portal]')))return;if(innerWidth<1000)setLeft(false);if(innerWidth<1200)setRight(false)}}/>
  </div>{modal}{notice&&<div role="status" className="toast">{notice}</div>}</>
 }
-function App({initial}:{initial:Awaited<ReturnType<typeof load>>}){
- return <Studio.Provider value={useController(initial)}><Layout/></Studio.Provider>
+function App({initial,lobby}:{initial:Awaited<ReturnType<typeof load>>;lobby?:string}){
+ return <Studio.Provider value={useController(initial,lobby)}><Layout/></Studio.Provider>
 }
 const root=createRoot(document.getElementById('root')!)
+async function openStudio(lobby?:string){
+ const initial=await load()
+ if(lobby)history.replaceState(null,'','/')
+ root.render(<App initial={initial} lobby={lobby}/>)
+}
 async function start(){
  const invite=location.pathname.match(/^\/lobby\/([^/]+)\/?$/i)
- if(invite)return root.render(<Guest code={invite[1].toUpperCase()}/>)
+ if(invite)return root.render(<Guest code={invite[1].toUpperCase()} openStudio={openStudio}/>)
  const secret=new URLSearchParams(location.hash.slice(1)).get('owner')
  if(secret){
  history.replaceState(null,'','/')
  await api('owner',{secret})
  }
  if(!await api('owner'))return root.render(<Guest/>)
- root.render(<App initial={await load()}/>)
+ await openStudio()
 }
 start().catch(()=>root.render(<p role="alert">Lorekeeper · {navigator.language.startsWith('ru')?'Ошибка подключения':'Connection failed'}</p>))

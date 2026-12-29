@@ -47,6 +47,7 @@ export class Storage {
  );
  CREATE INDEX IF NOT EXISTS messages_by_room ON lobby_messages(lobbyId,createdAt);
  `)
+ if(!this.db.prepare('PRAGMA table_info(lobbies)').all().some(c=>c.name==='cover'))this.db.exec('ALTER TABLE lobbies ADD COLUMN cover TEXT')
  if(!this.db.prepare('select 1 from records limit 1').get())this.put('studio',seed())
  }
  ownerSession(){return createHmac('sha256',this.master).update('studio-owner-v1').digest('hex')}
@@ -57,6 +58,19 @@ export class Storage {
  catalog():Catalog{return {OpenRouter:this.get('OpenRouter')??[starter],UnoRouter:this.get('UnoRouter')??[],Ollama:this.get('Ollama')??[]}}
  key(p:Provider){const v=this.get('key/'+p);return v?open(this.master,v):''}
  setKey(p:Provider,value:string){this.put('key/'+p,value?seal(this.master,value):'')}
+ async uploadCover(bytes:Buffer){
+ if(!Buffer.isBuffer(bytes)||!bytes.length)throw Error('invalid')
+ const full=await sharp(bytes,{limitInputPixels:24000000}).rotate().resize({width:1600,height:1000,fit:'inside',withoutEnlargement:true}).webp({quality:86}).toBuffer()
+ const banner=await sharp(full).resize({width:480,height:480,fit:'inside',withoutEnlargement:true}).webp({quality:75}).toBuffer()
+ const id=randomBytes(16).toString('hex')
+ writeFileSync(join(this.media,id+'.webp'),full)
+ writeFileSync(join(this.media,id+'-banner.webp'),banner)
+ return id
+ }
+ cover(id:string,banner=false){
+ if(!/^[a-f0-9]{32}$/.test(id))throw Error('invalid')
+ return readFileSync(join(this.media,id+(banner?'-banner':'')+'.webp'))
+ }
  async upload(bytes:Buffer){
  const png=await sharp(bytes,{limitInputPixels:24000000}).rotate().png().toBuffer()
  const id=randomBytes(16).toString('hex')+'.png'

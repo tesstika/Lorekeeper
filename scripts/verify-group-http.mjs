@@ -10,11 +10,12 @@ const dir = mkdtempSync(join(tmpdir(), 'lk-mobile-'))
 const db = new Storage(dir),
   s = appFor(db, 'private-test').listen(0, '127.0.0.1')
 await once(s, 'listening')
-const url = 'http://lorekeeper.test:' + s.address().port
+const domain = process.env.TEST_POLLING ? 'lk.trycloudflare.com' : 'lorekeeper.test'
+const url = 'http://' + domain + ':' + s.address().port
 const native = globalThis.fetch
 globalThis.fetch = async () => Response.json({ models: [], version: 'test' })
 const browser = await chromium.launch({
-  args: ['--host-resolver-rules=MAP lorekeeper.test 127.0.0.1', '--no-proxy-server']
+  args: ['--host-resolver-rules=MAP ' + domain + ' 127.0.0.1', '--no-proxy-server']
 })
 try {
   const page = async () =>
