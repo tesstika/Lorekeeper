@@ -1,8 +1,8 @@
 import type { Mode, Model, Provider } from './capabilities.ts'
-import type { Character, Chat, State } from './state.ts'
+import type { Character, Chat, State, Person } from './state.ts'
 import { personaBlock, planContext } from './context.ts'
 
-export type Seat = {
+export type Seat = Partial<Pick<Person,'description'|'personality'|'speechStyle'|'backstory'|'notes'>> & {
   id: string
   kind: 'human' | 'ai'
   role: 'host' | 'guest' | 'ai'
@@ -63,9 +63,12 @@ export function groupPrompt(
   card: Character
 ) {
   const others = room.members.filter((p) => p.id !== actor.id).map((p) => p.name)
-  const cast = room.members.map((p) =>
-    [p.name, p.role, p.title, p.pronouns, p.appearance, p.note].filter(Boolean).join(' · ')
-  )
+  const cast = room.members.map((p) => {
+    const identity = [p.name, p.role, p.title, p.pronouns, p.appearance, p.note].filter(Boolean).join(' · ')
+    if (p.kind !== 'human') return identity
+    const details = personaBlock({ ...p, title: '', pronouns: '', appearance: '', description: p.description ? 'Description: ' + p.description : '' })
+    return details ? identity + '\n  ' + details.replaceAll('\n', '\n  ') : identity
+  })
   const recent = room.messages
     .slice(-8)
     .map((x) => x.text)

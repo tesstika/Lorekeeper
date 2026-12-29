@@ -36,10 +36,34 @@
 .seatText small span{display:block}
 .seatText small span:first-child{white-space:normal;overflow-wrap:anywhere}
 .seatEdit{padding:4px}
-.seatPersona label,.seatPersona .field,.seatPersona .avatarLabel{margin-top:0}
+.seatPersona .studioSide :is(label,.field,.avatarLabel){margin-top:0}
+.seatPersona .avatarLabel{text-align:center}
+.seatPersona .groupAvatars{gap:8px}
+.seatPersona .personaPreview>div{min-width:0}
+.seatPersona .pill{white-space:normal;overflow-wrap:anywhere}
+.profileNotice{display:block;color:var(--secondary);margin-top:10px;font:inherit;font-size:12px;line-height:1.45}
+.groupForge .modalFoot .profileNotice{margin:0 auto 0 0;max-width:100%}
+.gatePanel:has(.joinIdentity){width:min(528px,100%);padding-block:16px}
+.joinIdentity,.joinBasics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
+.joinIdentity label:first-child{grid-column:1/-1}
+.joinBasics textarea,.guestSampling textarea{resize:none}
+.joinLore{margin-top:14px;border:1px solid var(--line);background:var(--input);border-radius:3px}
+.joinLore summary{padding:10px 12px;color:var(--accent);font-size:13px;cursor:pointer}
+.joinLore[open]{padding-bottom:12px}
+.joinLore .joinBasics{padding-inline:12px}
+.gatePanel .joinLore~.primary{margin-top:14px}
+.guestChoice{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:8px;align-items:end;margin:10px 0}
+.soloInspector .guestChoice .field{margin:0}
+.guestChoice .icon{height:36px;border:1px solid var(--line);color:var(--accent)}
+.guestChoice svg{width:15px}
+.guestSampling .twoCol{gap:4px 26px;margin-block:8px 18px}
+.guestSampling .range{min-width:0}
+.guestSampling .range output{color:var(--accent)}
+@media(max-width:470px){.joinBasics{grid-template-columns:1fr}.seatPersona .groupAvatars{gap:5px}}
+
 .seatPersona .groupAvatars{flex-wrap:wrap}
 .seatPersona small{line-height:1.55}
-.seatPersona textarea{resize:vertical;min-height:72px}
+.seatPersona textarea{resize:none;min-height:72px}
 .seatEdit svg{width:14px}
 .groupSlot.targetSlot{border-color:var(--accent)}
 .gatePanel.welcome,.gatePanel.soloGate{width:min(820px,100%)}

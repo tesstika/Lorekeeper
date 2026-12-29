@@ -8,32 +8,9 @@ import { chatImage, type Storage } from './storage.ts'
 import { cookie } from './access.ts'
 import { generate } from './providers.ts'
 
-const name = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .regex(/^[^\r\n\[\]]+$/)
-const avatar = z.enum(['', '/0.webp', '/1.webp', '/2.webp'])
-const identity = {
-  title: z.string().max(100),
-  pronouns: z.string().max(48),
-  appearance: z.string().max(500)
-}
-const profile = z.object({
-  name,
-  title: identity.title.default(''),
-  pronouns: identity.pronouns.default(''),
-  appearance: identity.appearance.default(''),
-  avatar: avatar.default('')
-})
-const profilePatch = z.object({
-  name: name.optional(),
-  title: identity.title.optional(),
-  pronouns: identity.pronouns.optional(),
-  appearance: identity.appearance.optional(),
-  avatar: z.string().max(64).optional()
-})
+import { avatar, newProfile as profile, profile as fields } from './profile.ts'
+
+const profilePatch = fields.extend({ avatar: z.string().max(64) }).partial()
 const mode = z.enum(['manual', 'queue'])
 const slot = z.object({
   characterId: z.string(),
@@ -179,7 +156,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     return sql
       .prepare(
         `SELECT id,kind,role,name,title,pronouns,appearance,avatar,characterId,provider,model,
- thinkingMode,budget,note FROM lobby_members WHERE lobbyId=? ORDER BY seatOrder`
+ thinkingMode,budget,note,description,personality,speechStyle,backstory,notes FROM lobby_members WHERE lobbyId=? ORDER BY seatOrder`
       )
       .all(id) as unknown as Seat[]
   }
@@ -215,7 +192,10 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
   }
   function insertSeat(id: string, p: Seat, order: number, token?: string, card?: Character) {
     sql
-      .prepare(`INSERT INTO lobby_members VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .prepare(
+        `INSERT INTO lobby_members (id,lobbyId,kind,role,name,title,pronouns,appearance,avatar,characterId,provider,model,thinkingMode,budget,note,card,tokenHash,seatOrder,joinedAt,description,personality,speechStyle,backstory,notes)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      )
       .run(
         p.id,
         id,
@@ -235,7 +215,12 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         card ? JSON.stringify(card) : null,
         token ? hash(token) : null,
         order,
-        Date.now()
+        Date.now(),
+        p.description ?? '',
+        p.personality ?? '',
+        p.speechStyle ?? '',
+        p.backstory ?? '',
+        p.notes ?? ''
       )
   }
   function insertMessage(id: string, m: GroupMessage) {
@@ -380,6 +365,11 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
           name: host.name,
           title: host.title || '',
           pronouns: host.pronouns || '',
+          description: host.description,
+          personality: host.personality,
+          speechStyle: host.speechStyle,
+          backstory: host.backstory,
+          notes: host.notes,
           appearance: host.appearance || '',
           avatar: host.avatar || ''
         },
@@ -554,9 +544,22 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       return fail(res, 'invalid', 403)
     sql
       .prepare(
-        "UPDATE lobby_members SET name=?,title=?,pronouns=?,appearance=?,avatar=? WHERE lobbyId=? AND id=? AND kind='human'"
+        "UPDATE lobby_members SET name=?,title=?,pronouns=?,appearance=?,avatar=?,description=?,personality=?,speechStyle=?,backstory=?,notes=? WHERE lobbyId=? AND id=? AND kind='human'"
       )
-      .run(next.name, next.title, next.pronouns, next.appearance, next.avatar, room.id, seat.id)
+      .run(
+        next.name,
+        next.title,
+        next.pronouns,
+        next.appearance,
+        next.avatar,
+        next.description ?? '',
+        next.personality ?? '',
+        next.speechStyle ?? '',
+        next.backstory ?? '',
+        next.notes ?? '',
+        room.id,
+        seat.id
+      )
     sync(room.id, hubs.get(room.id) ?? hub(), 'change')
     res.json(true)
   })

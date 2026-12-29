@@ -21,6 +21,8 @@ Closing a guest tab marks that player offline and retains their seat for reconne
 
 Use **Edit lobby** in the inspector to change the title, opening, seat count, cover, turn mode or temperature. Temperature applies to every AI in the room. A pencil beside an AI opens its settings. Keep at least one AI, stop an active speaker before replacing it and free occupied seats before shrinking the room. Changes appear for everyone. Anyone with the invitation can see the title, occupancy and a small cover preview. Full covers require room access.
 
+At the join gate, only your name is required. Expand **Character details** for personality, voice, backstory and notes. In **Scene cast**, use the pencil beside your seat to edit your persona. Hosts can also edit guest seats. **Everyone in the room and the selected AI provider can see the shared profile, including notes and secrets.** Choosing a Studio persona copies its full profile into the room. Changes stay in that lobby and earlier messages keep their original names.
+
 Room data and completed messages are saved in the studio SQLite database. Presence, typing, queued turns and unfinished responses are temporary. Guests can see shared prose and the thinking veil. Keep private details out of shared prompts.
 
 ## Share an image
@@ -32,6 +34,10 @@ Lorekeeper optimizes images as still WebP files. Room members can view shared im
 ## Guest solo play
 
 Guests can open the server home page or use **Leave lobby** and choose **Solo 1-on-1 RP**. Pick a character, enter a name and persona, then choose a provider, model and thinking mode. Open the inspector from the chat header to adjust provider, model, temperature, maximum output and thinking for this scene. The composer also has a quick thinking control. A provider marked **Not configured by host** needs setup on the host. **New solo chat** also lists saved scenes for resuming or deleting. **Switch to Group Lobby** returns to the welcome screen.
+
+**Context budget** limits the conversation sent to the model. Auto uses the model's context window. Output and thinking tokens take up part of that budget. If the scene no longer fits, increase the budget or reduce the output reserve.
+
+Use the pencils next to **Preset** and **Persona** to edit the active choices, or choose **+ New preset** or **+ New persona** from their menus. Editing Chiaroscuro creates a copy. Selecting a preset sets the temperature and output limit, which you can then adjust for this chat. Models only receive the sampling options they support. Each chat keeps its own copy of the active preset and persona. Saved presets and personas remain available in this browser even after deleting a chat.
 
 Solo history is saved in this browser profile's local storage for this exact server address. Anyone using the same profile can read it. Changing the tunnel address or clearing site data can make previous scenes unavailable. Requests pass through the host server to the chosen provider. Guest scenes do not enter the owner's chronicle library.
 

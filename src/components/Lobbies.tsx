@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { manageLobby, useDecision, type Listing } from './SceneTools'
 import { disintegrate } from '../motion/choreography'
+import { profileLimits } from '../domain/state'
 import { Avatars } from './SeatPersona'
 import { GuestSolo } from './GuestSolo'
 import { api, flush, request } from '../api'
@@ -159,6 +160,7 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
       className="groupForge"
       footer={
         <>
+          {!room && persona && <small className="profileNotice">{t('shareProfile')}</small>}
           <button onClick={() => show(null)}>{t('cancel')}</button>
           <button
             className="primary ritualCta"
@@ -520,7 +522,17 @@ export function Guest({ code, openStudio }: { code?: string; openStudio?: (code:
     [issue, setIssue] = useState<Key>(),
     [busy, setBusy] = useState(false)
   const [avatar, setAvatar] = useState(''),
-    [profile, set] = useState({ name: '', title: '', pronouns: '', appearance: '' })
+    [profile, set] = useState({
+      name: '',
+      title: '',
+      pronouns: '',
+      description: '',
+      appearance: '',
+      personality: '',
+      speechStyle: '',
+      backstory: '',
+      notes: ''
+    })
   const root = useRef<HTMLDivElement>(null)
   const path = 'lobbies/' + encodeURIComponent(code ?? '') + '/'
   function error(e: unknown) {
@@ -640,18 +652,53 @@ export function Guest({ code, openStudio }: { code?: string; openStudio?: (code:
                     }}
                   >
                     <Avatars value={avatar} set={setAvatar} t={t} />
-                    {(['name', 'title', 'pronouns', 'appearance'] as const).map((field, i) => (
-                      <label key={field}>
-                        {t(field === 'title' ? 'epithet' : field)}
-                        <input
-                          placeholder={field === 'appearance' ? t('optField') : undefined}
-                          maxLength={[64, 100, 48, 500][i]}
-                          required={i === 0}
-                          value={profile[field]}
-                          onChange={(e) => set({ ...profile, [field]: e.target.value })}
-                        />
-                      </label>
-                    ))}
+                    <div className="joinIdentity">
+                      {(['name', 'title', 'pronouns'] as const).map((field, i) => (
+                        <label key={field}>
+                          {t(field === 'title' ? 'epithet' : field)}
+                          <input
+                            name={field}
+                            maxLength={profileLimits[field]}
+                            required={i === 0}
+                            value={profile[field]}
+                            onChange={(e) => set({ ...profile, [field]: e.target.value })}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="joinBasics">
+                      {(['description', 'appearance'] as const).map((field) => (
+                        <label key={field}>
+                          {t(field)}
+                          <textarea
+                            name={field}
+                            rows={2}
+                            placeholder={t('optField')}
+                            maxLength={profileLimits[field]}
+                            value={profile[field]}
+                            onChange={(e) => set({ ...profile, [field]: e.target.value })}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <details className="joinLore">
+                      <summary>{t('deepLore')}</summary>
+                      <div className="joinBasics">
+                        {(['personality', 'speechStyle', 'backstory', 'notes'] as const).map((field) => (
+                          <label key={field}>
+                            {t(field)}
+                            <textarea
+                              name={field}
+                              rows={3}
+                              maxLength={profileLimits[field]}
+                              value={profile[field]}
+                              onChange={(e) => set({ ...profile, [field]: e.target.value })}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                    <small className="profileNotice">{t('shareProfile')}</small>
                     <button className="primary ritualCta" disabled={!profile.name.trim() || busy}>
                       {t('enterLobby')}
                     </button>

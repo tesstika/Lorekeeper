@@ -13,7 +13,8 @@ import {
 } from 'lucide-react'
 import { api, stream } from '../api'
 import { labels, type T, type Key } from '../i18n'
-import type { Character, Version } from '../domain/state'
+import { createId, type Character, type Version, type Person, type Preset } from '../domain/state'
+import { GuestLibrary, chiaroscuro } from './GuestLibrary'
 import type { Mode, Provider } from '../domain/capabilities'
 import { modelOptions, shortKeys } from './Inspector'
 import { useDecision, usePictures, Pictures } from './SceneTools'
@@ -37,8 +38,9 @@ type Settings = {
   budget: number
   temperature?: number
   maxTokens?: number
+  contextBudget?: number
 }
-type Scene = Settings & { characterId: string; name: string; persona: string; messages: Message[] }
+type Scene = Settings & { characterId: string; name: string; persona: Person; preset: Preset; messages: Message[] }
 function current(c: Catalog, s: Settings) {
   return c.models.find((m) => m.provider === s.provider && m.id === s.model)
 }
@@ -50,6 +52,7 @@ function Generation({
   catalog: c,
   settings: s,
   update,
+  library,
   setup = false,
   quick = false
 }: {
@@ -57,6 +60,7 @@ function Generation({
   catalog: Catalog
   settings: Settings
   update: (p: Partial<Settings>) => void
+  library?: ReactNode
   setup?: boolean
   quick?: boolean
 }) {
@@ -95,7 +99,10 @@ function Generation({
     ) : null
   const rows =
     modes.length > 5 ? [modes.slice(0, Math.ceil(modes.length / 2)), modes.slice(Math.ceil(modes.length / 2))] : [modes]
-  const max = Math.min(16384, model?.maxCompletion ?? 8192)
+  const max = Math.min(16384, model?.maxCompletion ?? 16384)
+  const ctx = model?.contextLength ?? 0
+  const fmt = (n: number) => n.toLocaleString(document.documentElement.lang)
+  const sizes = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576].filter((n) => n < ctx)
   return (
     <>
       <Choice
@@ -107,6 +114,7 @@ function Generation({
         onChange={(provider) =>
           update({
             provider: provider as Provider,
+            contextBudget: undefined,
             model: c.models.find((m) => m.provider === provider)?.id ?? '',
             thinkingMode: 'auto'
           })
@@ -127,7 +135,7 @@ function Generation({
           label={t('model')}
           value={s.model}
           options={modelOptions(models, t)}
-          onChange={(model) => update({ model, thinkingMode: 'auto' })}
+          onChange={(model) => update({ model, contextBudget: undefined, thinkingMode: 'auto' })}
         />
       )}
       {model && (
@@ -139,6 +147,20 @@ function Generation({
               {model.supportsThinking && ' · ' + t('thinking')}
             </small>
           )}
+          {!setup && (
+            <Choice
+              translate={t}
+              stacked
+              label={t('contextBudget')}
+              value={String(s.contextBudget ?? '')}
+              options={[
+                ['', t('auto') + ' · ' + fmt(ctx)],
+                ...[...sizes, ctx].map((n) => [String(n), fmt(n)] as [string, string])
+              ]}
+              onChange={(v) => update({ contextBudget: Number(v) || undefined })}
+            />
+          )}
+          {library}
           {!model.supportsThinking ? (
             toggle
           ) : setup ? (
@@ -205,6 +227,11 @@ function saved(): Scene[] {
       .filter((x) => x && Array.isArray(x.messages) && typeof x.name === 'string')
       .map((scene: Scene) => ({
         ...scene,
+        persona:
+          typeof scene.persona === 'string'
+            ? { id: createId(), name: scene.name, description: scene.persona }
+            : scene.persona,
+        preset: scene.preset ?? chiaroscuro,
         maxTokens: Math.max(64, Math.min(16384, Math.round((scene.maxTokens ?? 2048) / 64) * 64))
       }))
   } catch {
@@ -233,7 +260,8 @@ function Setup({ t, catalog, play }: { t: T; catalog: Catalog; play: (s: Scene) 
     play({
       characterId: card.id,
       name: name.trim(),
-      persona,
+      persona: { id: createId(), name: name.trim(), description: persona },
+      preset: chiaroscuro,
       ...settings,
       messages: greeting ? [{ role: 'assistant', text: greeting }] : []
     })
@@ -296,7 +324,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
   const [right, toggle] = useState(innerWidth >= 1200)
   const pictures = usePictures(t, 'guest', show, !!live)
   const ready = !!catalog && !!scene && usable(catalog, scene)
-  function update(patch: Partial<Settings>) {
+  function update(patch: Partial<Scene>) {
     if (!controller.current) persist(list.map((s, i) => (i === index ? { ...s, ...patch } : s)))
   }
   useEffect(() => {
@@ -485,7 +513,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
               const ai = m.role === 'assistant'
               return (
                 <article className={m.role + (m === live ? ' live' : '')} key={i}>
-                  <Portrait person={ai ? card : undefined} />
+                  <Portrait person={ai ? card : scene.persona} />
                   <div className="body">
                     <div className="byline">
                       <b>{ai ? card.name : scene.name}</b>
@@ -614,7 +642,25 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
           </header>
           <div className="inspectorBody">
             <section inert={!!live}>
-              <Generation t={t} catalog={catalog!} settings={scene} update={update} />
+              <Generation
+                t={t}
+                catalog={catalog!}
+                settings={scene}
+                update={update}
+                library={
+                  <GuestLibrary
+                    key={index}
+                    t={t}
+                    persona={scene.persona}
+                    preset={scene.preset}
+                    storageError={() => show('storageIssue')}
+                    choosePerson={(persona) => update({ persona, name: persona.name })}
+                    choosePreset={(preset) =>
+                      update({ preset, temperature: preset.temperature, maxTokens: preset.maxTokens })
+                    }
+                  />
+                }
+              />
             </section>
             <section className="providerList">
               <h3 className="caption">{t('providerStatus')}</h3>

@@ -115,7 +115,7 @@ export function lookup(c:Chat,catalog:Catalog,s:State){
 export function payload(m:Model,plan:ReturnType<typeof prompt>,messages:any[]){
  const {sample:a,mode,budget,window}=plan
  const common={model:m.id,messages,stream:true,...thinkingWire(m,mode,budget)}
- const sampling={temperature:a.temperature,top_p:a.topP,...a.stop?{stop:a.stop.split('\n').filter(Boolean)}:{}}
+ const sampling={temperature:a.temperature,top_p:a.topP,...a.minP!==undefined&&(m.provider==='Ollama'||m.supportedParameters.includes('min_p'))?{min_p:a.minP}:{},...a.stop?{stop:a.stop.split('\n').filter(Boolean)}:{}}
  if(m.provider==='Ollama')return {...common,options:{...sampling,num_ctx:window,num_predict:a.maxTokens,top_k:a.topK,repeat_penalty:a.repeat,frequency_penalty:a.frequency,presence_penalty:a.presence}}
  return {...common,...sampling,max_tokens:a.maxTokens,frequency_penalty:a.frequency,presence_penalty:a.presence,...m.supportedParameters.includes('top_k')?{top_k:a.topK}:{},...m.supportedParameters.includes('repetition_penalty')?{repetition_penalty:a.repeat}:{},stream_options:{include_usage:true}}
 }

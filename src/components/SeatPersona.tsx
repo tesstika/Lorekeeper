@@ -1,11 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { request } from '../api'
 import { labels, type T, type Key } from '../i18n'
-import type { Person } from '../domain/state'
+import { profileLimits, type Person } from '../domain/state'
 import type { Seat } from '../domain/groupPrompt'
-import { ritualEntrance } from '../motion/choreography'
-import { Choice, Mark, Modal } from './Controls'
-import { RitualCrest } from './Codex'
+import { estimate, personaBlock } from '../domain/context'
+import { Choice, Mark, Modal, Portrait } from './Controls'
 
 export function Avatars({
   t,
@@ -52,8 +51,13 @@ function fields(person: Person | Seat) {
     name: person.name,
     title: person.title ?? '',
     pronouns: person.pronouns ?? '',
+    avatar: person.avatar ?? '',
+    description: person.description ?? '',
     appearance: person.appearance ?? '',
-    avatar: person.avatar ?? ''
+    personality: person.personality ?? '',
+    speechStyle: person.speechStyle ?? '',
+    backstory: person.backstory ?? '',
+    notes: person.notes ?? ''
   }
 }
 
@@ -71,116 +75,162 @@ export function SeatPersona({
   close: () => void
 }) {
   const [initial] = useState(() => fields(seat))
-  const [draft, set] = useState(initial)
+  return (
+    <RichPersona
+      person={{ ...initial, id: seat.id }}
+      title={t('editPersona')}
+      code={code}
+      t={t}
+      personas={personas}
+      close={close}
+      save={async ({ id, ...draft }) => {
+        // Send only edits so the host and guest can change different fields concurrently.
+        const changes = Object.fromEntries(
+          Object.entries(draft).filter(([key, value]) => value !== initial[key as keyof typeof initial])
+        )
+        if (Object.keys(changes).length)
+          await request('lobbies/' + code + '/members/' + id, changes, undefined, 'PATCH')
+      }}
+    />
+  )
+}
+
+export function RichPersona({
+  person,
+  code,
+  t,
+  title,
+  personas,
+  close,
+  save
+}: {
+  person: Person
+  code?: string
+  title: string
+  t: T
+  personas?: Person[]
+  close: () => void
+  save: (value: Person) => Promise<void> | void
+}) {
+  const [draft, set] = useState(() => fields(person))
   const [selected, select] = useState('')
   const [issue, report] = useState<Key>()
   const [busy, wait] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => ritualEntrance(root.current), [])
-  const custom = [draft.avatar, seat.avatar].find((src) => src.startsWith('/media/'))
-  async function save() {
-    // Keep unrelated edits made by the other participant while this dialog was open.
-    const changes = Object.fromEntries(
-      Object.entries(draft).filter(([key, value]) => value !== initial[key as keyof typeof initial])
-    )
-    if (!Object.keys(changes).length) return close()
+  const custom = [draft.avatar, person.avatar].find((src) => src?.startsWith('/media/'))
+  const preview = { ...draft, id: person.id }
+  if (!personas && code && draft.avatar.startsWith('/media/'))
+    preview.avatar = '/api/lobbies/' + code + '/portrait?file=' + draft.avatar.slice(7)
+  const excerpt = personaBlock(preview)
+  async function submit() {
     wait(true)
     try {
-      await request('lobbies/' + code + '/members/' + seat.id, changes, undefined, 'PATCH')
+      await save({ ...draft, id: person.id, name: draft.name.trim() })
       close()
     } catch (e) {
       report(e instanceof Error && Object.hasOwn(labels.en, e.message) ? (e.message as Key) : 'providerError')
       wait(false)
     }
   }
+  function area(key: 'description' | 'appearance' | 'personality' | 'speechStyle' | 'backstory' | 'notes') {
+    return (
+      <label>
+        {t(key)}
+        <textarea
+          name={key}
+          maxLength={profileLimits[key]}
+          rows={3}
+          value={draft[key]}
+          onChange={(e) => set({ ...draft, [key]: e.target.value })}
+        />
+      </label>
+    )
+  }
   return (
     <Modal
-      title={t('editPersona')}
+      title={title}
       translate={t}
       dismiss={close}
-      className="seatPersona"
+      className="studioModal personaStudio seatPersona"
       footer={
         <>
+          <span className="tokenBadge">
+            {t('personaTokens')} · <strong>{estimate(excerpt).toLocaleString()}</strong>
+          </span>
           <button className="ghost" onClick={close}>
             {t('cancel')}
           </button>
-          <button className="primary" disabled={busy || !draft.name.trim()} onClick={save}>
+          <button className="primary" disabled={busy || !draft.name.trim()} onClick={submit}>
             {t('save')}
           </button>
         </>
       }
     >
-      <div className="ritual" ref={root}>
-        <RitualCrest />
-        <div>
-          <Avatars
-            t={t}
-            custom={custom}
-            code={personas ? undefined : code}
-            value={draft.avatar}
-            set={(avatar) => set({ ...draft, avatar })}
-          />
-        </div>
-        {personas && personas.length > 0 && (
-          <Choice
-            translate={t}
-            label={t('fillPersona')}
-            options={personas.map((p) => [p.id, p.name, p.title])}
-            value={selected}
-            onChange={(id) => {
-              select(id)
-              set(fields(personas.find((p) => p.id === id)!))
-            }}
-          />
-        )}
-        <label>
-          {t('name')}
-          <input
-            name="name"
-            maxLength={64}
-            required
-            value={draft.name}
-            onChange={(e) => set({ ...draft, name: e.target.value })}
-          />
-        </label>
-        <div className="ritualFields">
-          <label>
-            {t('epithet')}
-            <input
-              name="title"
-              maxLength={100}
-              value={draft.title}
-              onChange={(e) => set({ ...draft, title: e.target.value })}
+      <div className="studioGrid">
+        <div className="studioSide">
+          <span className="sideCaption">{t('personaPreview')}</span>
+          <div className="personaPreview">
+            <Portrait person={preview} />
+            <div>
+              <h3>{draft.name || t('name')}</h3>
+              {draft.title && <p className="epithet">{draft.title}</p>}
+              {draft.pronouns && <small className="pill">{draft.pronouns}</small>}
+            </div>
+          </div>
+          <div>
+            <Avatars
+              t={t}
+              custom={custom}
+              code={personas ? undefined : code}
+              value={draft.avatar}
+              set={(avatar) => set({ ...draft, avatar })}
             />
-          </label>
-          <label>
-            {t('pronouns')}
-            <input
-              name="pronouns"
-              maxLength={48}
-              value={draft.pronouns}
-              onChange={(e) => set({ ...draft, pronouns: e.target.value })}
+          </div>
+          {!!personas?.length && (
+            <Choice
+              translate={t}
+              label={t('fillPersona')}
+              options={personas.map((p) => [p.id, p.name, p.title])}
+              value={selected}
+              onChange={(id) => {
+                select(id)
+                set(fields(personas.find((p) => p.id === id)!))
+              }}
             />
-          </label>
+          )}
+          {(['name', 'title', 'pronouns'] as const).map((key) => (
+            <label key={key}>
+              {t(key === 'title' ? 'epithet' : key)}
+              <input
+                name={key}
+                maxLength={profileLimits[key]}
+                required={key === 'name'}
+                value={draft[key]}
+                onChange={(e) => set({ ...draft, [key]: e.target.value })}
+              />
+            </label>
+          ))}
+          <div className="promptExcerpt">
+            <span className="sideCaption">{t('promptExcerpt')}</span>
+            <p>{excerpt || t('emptyExcerpt')}</p>
+          </div>
         </div>
-        <label>
-          {t('appearance')}
-          <textarea
-            name="appearance"
-            rows={3}
-            maxLength={500}
-            value={draft.appearance}
-            onChange={(e) => set({ ...draft, appearance: e.target.value })}
-          />
-        </label>
-        {issue ? (
-          <p className="warning" role="alert">
-            {t(issue)}
-          </p>
-        ) : (
-          <small>{t('seatOnly')}</small>
-        )}
+        <div className="studioMain">
+          {area('description')}
+          {area('appearance')}
+          <div className="twoCol">
+            {area('personality')}
+            {area('speechStyle')}
+          </div>
+          {area('backstory')}
+          {area('notes')}
+          {code && <small className="profileNotice">{t('shareProfile')}</small>}
+        </div>
       </div>
+      {issue && (
+        <p className="warning" role="alert">
+          {t(issue)}
+        </p>
+      )}
     </Modal>
   )
 }

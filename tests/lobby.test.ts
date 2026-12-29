@@ -20,12 +20,22 @@ const roster = [
 ]
 const config = { title: 'Observatory', scenario: 'At the gate', personaId: 'mira', roster }
 const session = (r: Response) => r.headers.get('set-cookie')!.split(';')[0]
-async function boot(maxParticipants = 4) {
+async function boot(maxParticipants = 4, extraPersona = false) {
   const dir = mkdtempSync(join(tmpdir(), 'lk-lobby-'))
   const db = new Storage(dir),
     server = appFor(db, 'private-test').listen(0, '127.0.0.1')
   await once(server, 'listening')
   db.setKey('OpenRouter', 'secret-key')
+  if (extraPersona) {
+    const original = db.snapshot()
+    original.state.personas.push({
+      id: 'private',
+      name: 'Private persona',
+      description: 'Unshared history',
+      notes: 'Unshared notes'
+    })
+    db.save(original.state, original.revision)
+  }
   db.put('Ollama', [ollamaModel('qwen3:8b', { capabilities: ['thinking'] })])
   const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/'
   const native = fetch
@@ -67,7 +77,7 @@ async function boot(maxParticipants = 4) {
         pending = pending.slice(i + 2)
         if (!frame.includes('event: ' + event + '\n')) continue
         expect(frame).toMatch(/^id: \d+/)
-        expect(frame).not.toMatch(/secret-key|tokenHash|The Starless Atlas|template|astrolabe/)
+        expect(frame).not.toMatch(/secret-key|tokenHash|The Starless Atlas|template|Unshared history|Unshared notes/)
         return JSON.parse(frame.split('data: ')[1])
       }
     }
@@ -82,6 +92,154 @@ it('prefers real LAN adapters and skips reserved, link-local, VPN and TUN addres
   expect(lanAddress(fake)).toBe('127.0.0.1')
   expect(lanAddress({ ...fake, wifi: rows('10.5.0.2', '192.168.1.70') })).toBe('192.168.1.70')
   expect(lanAddress({ ...fake, wifi: rows('172.16.8.8') })).toBe('172.16.8.8')
+})
+it('upgrades a populated Round 4 lobby without changing membership, sessions or messages', async () => {
+  const { db, dir, joinGuest, act } = await boot()
+  const token = session(await joinGuest())
+  await act({ type: 'message', text: 'Keep the lantern lit' }, token)
+  const fields = ['description', 'personality', 'speechStyle', 'backstory', 'notes']
+  for (const field of fields) db.db.exec('ALTER TABLE lobby_members DROP COLUMN ' + field)
+  const before = db.db.prepare('SELECT * FROM lobby_members ORDER BY seatOrder').all()
+  const messages = db.db.prepare('SELECT * FROM lobby_messages').all()
+  expect(before).toHaveLength(4)
+  expect(messages).toHaveLength(1)
+  for (let pass = 0; pass < 2; pass++) {
+    const upgraded = new Storage(dir)
+    try {
+      const cast = upgraded.db.prepare('SELECT * FROM lobby_members ORDER BY seatOrder').all()
+      expect(cast).toEqual(
+        before.map((p) => ({ ...p, description: '', personality: '', speechStyle: '', backstory: '', notes: '' }))
+      )
+      expect(upgraded.db.prepare('SELECT * FROM lobby_messages').all()).toEqual(messages)
+    } finally {
+      upgraded.db.close()
+    }
+  }
+})
+it('shares only selected rich profiles and persists join and edit fields in the cast and AI prompt', async () => {
+  const { db, events, request, act, prefix } = await boot(4, true)
+  const host = await events()
+  const room: Room = await host('snapshot')
+  const mira = db.snapshot().state.personas[0]
+  expect(room.members[0]).toMatchObject({
+    description: mira.description,
+    personality: mira.personality,
+    speechStyle: mira.speechStyle,
+    notes: mira.notes,
+    backstory: mira.backstory
+  })
+  const lore = {
+    description: 'A ferryman',
+    personality: 'Calm',
+    speechStyle: 'Whispers',
+    backstory: 'From the islands',
+    notes: 'Find the beacon'
+  }
+  const token = session(await request(prefix + 'join', '', { name: 'Rae', ...lore }))
+  const join = await host('join')
+  expect(join.members[3]).toMatchObject(lore)
+  const guest = await events(token)
+  const id = (await guest('snapshot')).members[3].id
+  const changes = {
+    description: 'A navigator',
+    personality: 'Restless',
+    speechStyle: 'Short phrases',
+    backstory: 'Born at sea',
+    notes: 'Follow the stars'
+  }
+  const edit = (data: object) => request(prefix + 'members/' + id, token, data, {}, 'PATCH')
+  expect((await edit({ notes: 'x'.repeat(4001) })).status).toBe(400)
+  expect((await edit(changes)).ok).toBe(true)
+  for (const read of [host, guest]) expect((await read('change')).members[3]).toMatchObject(changes)
+  expect(db.db.prepare('SELECT * FROM lobby_members WHERE id=?').get(id)).toMatchObject(changes)
+  let system = ''
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    system = JSON.parse(String(init.body)).messages[0].content
+    return new Response('{"message":{"content":"Hello"}}\n')
+  })
+  await act({ type: 'speak', id: room.members[1].id })
+  await host('done')
+  for (const value of Object.values(changes)) expect(system).toContain(value)
+  expect(system).not.toMatch(/A ferryman|Unshared history|Unshared notes/)
+})
+it('bounds guest context, rich persona and sampling without inheriting owner data', async () => {
+  const { request, db } = await boot()
+  const preset = {
+    name: 'Ink',
+    temperature: 0.68,
+    topP: 0.92,
+    minP: 0.06,
+    topK: 35,
+    frequency: -0.2,
+    presence: 0.1,
+    repeat: 1.13,
+    maxTokens: 512,
+    instructions: 'Use moody imagery.'
+  }
+  const persona = {
+    name: 'Rae',
+    title: 'Pilot',
+    pronouns: 'she/her',
+    description: 'Chart maker',
+    appearance: 'Green coat',
+    personality: 'Cheerful',
+    speechStyle: 'Clipped',
+    notes: 'A hidden pearl',
+    backstory: 'Found on an island'
+  }
+  const input = {
+    characterId: 'vesper',
+    provider: 'Ollama',
+    model: 'qwen3:8b',
+    preset,
+    persona,
+    contextBudget: 2048,
+    messages: [
+      { role: 'user', text: 'Old turn ' + 'x'.repeat(11000) },
+      { role: 'user', text: 'Hello again' }
+    ]
+  }
+  const send = (extra: object = {}) => request('guest/generate', '', { ...input, ...extra })
+  for (const invalid of [
+    { contextBudget: -1 },
+    { preset: { ...preset, minP: 1.2 } },
+    { preset: { ...preset, topK: 0.5 } },
+    { persona: { ...persona, avatar: '/media/private.png' } }
+  ])
+    expect((await send(invalid)).status).toBe(400)
+  let payload: any
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    payload = JSON.parse(String(init.body))
+    return new Response('{"message":{"content":"Hello"}}\n')
+  })
+  const before = db.snapshot()
+  expect(await (await send()).text()).toContain('Hello')
+  expect(payload.options).toMatchObject({
+    num_ctx: 2048,
+    num_predict: 512,
+    temperature: 0.68,
+    top_p: 0.92,
+    min_p: 0.06,
+    top_k: 35,
+    frequency_penalty: -0.2,
+    presence_penalty: 0.1,
+    repeat_penalty: 1.13
+  })
+  for (const value of [...Object.values(persona), preset.instructions])
+    expect(payload.messages[0].content).toContain(value)
+  expect(payload.messages.at(-1).content).toBe('Hello again')
+  expect(JSON.stringify(payload)).not.toMatch(/Old turn|secret-key|Unshared|astrolabe|The Starless Atlas/)
+  expect(db.snapshot()).toEqual(before)
+  db.put('OpenRouter', [{ ...starter, supportedParameters: ['top_k', 'min_p', 'repetition_penalty'] }])
+  await (await send({ provider: 'OpenRouter', model: starter.id, contextBudget: 8192 })).text()
+  expect(payload).toMatchObject({
+    temperature: 0.68,
+    max_tokens: 512,
+    top_k: 35,
+    min_p: 0.06,
+    repetition_penalty: 1.13
+  })
+  expect(payload.messages[1].content).toContain('Old turn')
 })
 it('broadcasts human persona edits to both viewers and uses the new identity in the next AI turn', async () => {
   const { owner, db, request, events, prefix, joinGuest, act } = await boot()

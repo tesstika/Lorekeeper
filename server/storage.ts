@@ -4,6 +4,7 @@ import {mkdirSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import sharp from 'sharp'
 import {seed,starter} from './seed.ts'
+import {loreFields} from '../src/domain/state.ts'
 import type {State,Catalog} from '../src/domain/state.ts'
 import type {Provider} from '../src/domain/capabilities.ts'
 export function seal(key:Buffer,text:string){
@@ -60,6 +61,8 @@ export class Storage {
  if(!this.db.prepare('PRAGMA table_info(lobbies)').all().some(c=>c.name==='cover'))this.db.exec('ALTER TABLE lobbies ADD COLUMN cover TEXT')
  if(!this.db.prepare('PRAGMA table_info(lobbies)').all().some(c=>c.name==='temperature'))this.db.exec('ALTER TABLE lobbies ADD COLUMN temperature REAL DEFAULT 0.85')
  if(!this.db.prepare('PRAGMA table_info(lobby_messages)').all().some(c=>c.name==='images'))this.db.exec("ALTER TABLE lobby_messages ADD COLUMN images TEXT DEFAULT '[]'")
+ const memberColumns=new Set(this.db.prepare('PRAGMA table_info(lobby_members)').all().map(c=>c.name))
+ for(const field of loreFields)if(!memberColumns.has(field))this.db.exec(`ALTER TABLE lobby_members ADD COLUMN ${field} TEXT NOT NULL DEFAULT ''`)
  if(!this.db.prepare('select 1 from records limit 1').get())this.put('studio',seed())
  }
  ownerSession(){return createHmac('sha256',this.master).update('studio-owner-v1').digest('hex')}

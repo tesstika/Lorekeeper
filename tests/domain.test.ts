@@ -17,7 +17,7 @@ it('locks group identity, preserves speaker roles, and accounts for cast, lore a
  const base={title:'Guide',pronouns:'she/her',appearance:'ink',avatar:''}
  const members:Seat[]=[
  {...base,id:'a',kind:'ai',role:'ai',name:card.name,note:'Hide the key'},
- {...base,id:'b',kind:'human',role:'host',name:'Mira'},
+ {...base,id:'b',kind:'human',role:'host',name:'Mira',description:'Navigator',speechStyle:'Plain speech',notes:'A brass coin'},
  {...base,id:'c',kind:'ai',role:'ai',name:'Kael Thorn'}]
  card.original={data:{character_book:{entries:[{keys:['chart'],content:'Lost city'}]}}}
  const messages:GroupMessage[]=members.map(p=>({memberId:p.id,id:p.id,senderName:p.name,senderKind:p.kind,
@@ -25,7 +25,7 @@ it('locks group identity, preserves speaker roles, and accounts for cast, lore a
  const room={scenario:'Cross the bridge',members,messages}
  const plan=groupPrompt(s,chat,starter,room,members[0],card)
  const body=plan.messages[0].content
- for(const part of ['Cross the bridge','Active scene cast','she/her','ink','Hide the key','Lost city',
+ for(const part of ['Cross the bridge','Active scene cast','she/her','ink','Description: Navigator','Speech: Plain speech','Notes: A brass coin','Hide the key','Lost city',
  'You are exclusively Seren Vale','Never speak or act for other participants (Mira, Kael Thorn)',card.speechStyle!])expect(body).toContain(part)
  expect(plan.messages.slice(1).map(m=>[m.role,m.content])).toEqual([
  ['assistant','[Seren Vale]: chart'],['user','[Mira]: chart'],['user','[Kael Thorn]: chart']])
