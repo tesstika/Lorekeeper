@@ -16,6 +16,12 @@ export function open(key:Buffer,value:string){
  cipher.setAuthTag(data.subarray(12,28))
  return Buffer.concat([cipher.update(data.subarray(28)),cipher.final()]).toString()
 }
+export async function chatImage(bytes:Buffer){
+ if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>8*1024*1024)throw Error('invalid')
+ const image=sharp(bytes,{limitInputPixels:24000000})
+ if(!['png','jpeg','gif','webp'].includes((await image.metadata()).format))throw Error('invalid')
+ return image.rotate().resize({width:1024,height:1024,fit:'inside',withoutEnlargement:true}).webp({quality:79}).toBuffer()
+}
 export class Storage {
  db:DatabaseSync
  private master:Buffer
@@ -45,9 +51,15 @@ export class Storage {
  id TEXT PRIMARY KEY,lobbyId TEXT NOT NULL REFERENCES lobbies(id),memberId TEXT NOT NULL,senderName TEXT,
  senderKind TEXT,senderAvatar TEXT,text TEXT,thought TEXT,model TEXT,reasoningHidden INTEGER,createdAt INTEGER,editedAt INTEGER
  );
+ CREATE TABLE IF NOT EXISTS lobby_media(
+ file TEXT PRIMARY KEY, lobbyId TEXT NOT NULL REFERENCES lobbies(id) ON DELETE CASCADE,
+ memberId TEXT NOT NULL, bytes BLOB NOT NULL, createdAt INTEGER NOT NULL
+ );
  CREATE INDEX IF NOT EXISTS messages_by_room ON lobby_messages(lobbyId,createdAt);
  `)
  if(!this.db.prepare('PRAGMA table_info(lobbies)').all().some(c=>c.name==='cover'))this.db.exec('ALTER TABLE lobbies ADD COLUMN cover TEXT')
+ if(!this.db.prepare('PRAGMA table_info(lobbies)').all().some(c=>c.name==='temperature'))this.db.exec('ALTER TABLE lobbies ADD COLUMN temperature REAL DEFAULT 0.85')
+ if(!this.db.prepare('PRAGMA table_info(lobby_messages)').all().some(c=>c.name==='images'))this.db.exec("ALTER TABLE lobby_messages ADD COLUMN images TEXT DEFAULT '[]'")
  if(!this.db.prepare('select 1 from records limit 1').get())this.put('studio',seed())
  }
  ownerSession(){return createHmac('sha256',this.master).update('studio-owner-v1').digest('hex')}

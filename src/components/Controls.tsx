@@ -73,8 +73,9 @@ export function Choice({label,value,options,onChange,search=false,compact=false,
  {!items.length&&<p>{t('noMatches')}</p>}</div></div>,document.body)
  return <>{compact?control:<Field label={label} stacked={stacked}>{control}</Field>}{popup}</>
 }
-export function Modal({title,children,footer,className='',headerExtra}:{title:string;children:ReactNode;footer?:ReactNode;className?:string;headerExtra?:ReactNode}){
- const {t,show}=useStudio()
+export function Modal({title,children,footer,className='',headerExtra,translate,dismiss}:{title:string;children:ReactNode;footer?:ReactNode;className?:string;headerExtra?:ReactNode;translate?:import('../i18n').T;dismiss?:()=>void}){
+ const studio=useStudio()
+ const t=translate??studio.t,show=dismiss??studio.show
  const panel=useRef<HTMLDivElement>(null)
  useEffect(()=>{
  const prev=document.activeElement as HTMLElement

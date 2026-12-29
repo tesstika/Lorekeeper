@@ -4,7 +4,7 @@ import {api,ProviderError,load,patchMessage,persist,stream} from './api'
 import {modelKey,version,createId,type Catalog,type Chat,type State,type Version} from './domain/state'
 import {isTheme,themeCatalog,type Theme} from './domain/themes'
 import {overrideModel,routerModel,ollamaModel,type Model} from './domain/capabilities'
-import {prompt} from './domain/context'
+import {buildPrompt} from './domain/context'
 import type {Phase} from './components/SanctumCanvas'
 type Snapshot=Awaited<ReturnType<typeof load>>
 export type View='chronicles'|'characters'|'personas'|'settings'|'lobbies'
@@ -104,7 +104,7 @@ export function useController(initial:Snapshot,lobby?:string){
  const ac=new AbortController();controller.current=ac
  const start=performance.now()
  const chat=latest.current.chats.find(x=>x.id===c.id)!
- const plan=prompt(latest.current,{...chat,messages:regenerate?chat.messages.slice(0,chat.messages.findIndex(x=>x.id===regenerate)):chat.messages},model)
+ const plan=buildPrompt(latest.current,{...chat,messages:regenerate?chat.messages.slice(0,chat.messages.findIndex(x=>x.id===regenerate)):chat.messages},model)
  let phase:Phase='thinking',reply:Version={text:''},promptTokens=0
  const display=()=>setPending({chat:c.id,regenerate,phase,reply:{...reply}})
  display()

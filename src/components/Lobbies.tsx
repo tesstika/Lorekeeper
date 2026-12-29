@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
   ArrowRight,
   PanelLeft,
   Plus,
@@ -12,6 +14,8 @@ import {
   MessagesSquare,
   BookOpen
 } from 'lucide-react'
+import { manageLobby, useDecision, type Listing } from './SceneTools'
+import { disintegrate } from '../motion/choreography'
 import { GuestSolo } from './GuestSolo'
 import { api, flush, request } from '../api'
 import { labels, type T, type Key } from '../i18n'
@@ -19,7 +23,7 @@ import type { Lobby, Seat, Room } from '../domain/groupPrompt'
 import { providers, modes, overrideModel, type Provider } from '../domain/capabilities'
 import { useStudio } from '../studio'
 import { ritualEntrance } from '../motion/choreography'
-import { Choice, Icon, Mark, Modal, Portrait } from './Controls'
+import { Choice, Icon, Mark, Modal, Portrait, Range } from './Controls'
 import { RitualCrest } from './Codex'
 import { modelOptions } from './Inspector'
 import { SanctumCanvas } from './SanctumCanvas'
@@ -94,6 +98,7 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
     return () => URL.revokeObjectURL(url)
   }, [upload])
   const humans = room?.members.filter((p) => p.kind === 'human').length ?? 1
+  const [temperature, setTemperature] = useState(room?.temperature ?? 0.85)
   const [capacity, setCapacity] = useState(room?.maxParticipants ?? 4),
     [queue, setQueue] = useState(room?.turnMode === 'queue'),
     [busy, setBusy] = useState(false)
@@ -142,6 +147,7 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
         title,
         scenario,
         maxParticipants: capacity,
+        temperature,
         turnMode: queue ? 'queue' : 'manual',
         cover: upload ? (await api('lobbies/cover', upload)).cover : cover
       }
@@ -280,6 +286,14 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
                 </button>
               </div>
             </div>
+            <Range
+              label={t('temperature')}
+              max={2}
+              step={0.01}
+              display={temperature.toFixed(2)}
+              value={temperature}
+              onChange={setTemperature}
+            />
           </div>
           <div className="forgeRoster">
             <div className="caption">
@@ -381,7 +395,27 @@ function Forge({ open, room, focus }: { open?: (code: string) => void; room?: Ro
 export function Lobbies() {
   const { t, show, left, setLeft, error, s, initialLobby } = useStudio()
   const [code, open] = useState(initialLobby ?? ''),
-    [list, set] = useState<(Lobby & { seats: number })[]>([])
+    [list, set] = useState<Listing[]>([])
+  const [filter, choose] = useState<'all' | 'active' | 'archived'>('all')
+  const { ask, dialog } = useDecision(t)
+  const visible = list.filter((r) => filter === 'all' || filter === r.status)
+  function manage(r: Listing, action: 'archive' | 'restore' | 'delete', el: HTMLElement | null) {
+    manageLobby(
+      t,
+      ask,
+      r,
+      action,
+      async () => {
+        if (action === 'delete') await disintegrate(el)
+        set((current) =>
+          action === 'delete'
+            ? current.filter((x) => x.id !== r.id)
+            : current.map((x) => (x.id === r.id ? { ...x, status: action === 'archive' ? 'archived' : 'active' } : x))
+        )
+      },
+      error
+    )
+  }
   useEffect(() => {
     if (!code) api('lobbies').then(set).catch(error)
   }, [code])
@@ -425,23 +459,58 @@ export function Lobbies() {
             {!s.characters.length && <p>{t('chooseCharacter')}</p>}
             <JoinCode t={t} />
           </section>
-          {list.map((r) => (
-            <button className="groupLink" key={r.id} onClick={() => open(r.code)}>
-              {r.cover ? (
-                <div className="cover">
-                  <img src={'/api/lobbies/' + r.code + '/cover?v=' + r.cover} alt="" />
-                </div>
-              ) : (
-                <MessagesSquare />
-              )}
-              <span>
-                {r.title}
-                <small>
-                  {r.status === 'archived' ? t('archived') : r.code} · {r.seats} / {r.maxParticipants}
-                </small>
-              </span>
-              <ArrowRight />
-            </button>
+          {dialog}
+          <div className="tabs">
+            {(['all', 'active', 'archived'] as const).map((f) => (
+              <button key={f} aria-pressed={filter === f} onClick={() => choose(f)}>
+                {t(f)}
+              </button>
+            ))}
+          </div>
+          {!visible.length && <p>{t('empty')}</p>}
+          {visible.map((r) => (
+            <div className="lobbyCard" key={r.id}>
+              <button className="groupLink" onClick={() => open(r.code)}>
+                {r.cover ? (
+                  <div className="cover">
+                    <img src={'/api/lobbies/' + r.code + '/cover?v=' + r.cover} alt="" />
+                  </div>
+                ) : (
+                  <MessagesSquare />
+                )}
+                <span>
+                  {r.title}
+                  <small>
+                    {r.code} · {r.seats} / {r.maxParticipants}
+                  </small>
+                </span>
+                <ArrowRight />
+              </button>
+              <div className="lobbyActions">
+                {r.status === 'archived' && (
+                  <small>
+                    <Archive />
+                    {t('archived')}
+                  </small>
+                )}
+                <button
+                  className="ghost"
+                  data-action={r.status === 'active' ? 'archive' : 'restore'}
+                  onClick={() => manage(r, r.status === 'active' ? 'archive' : 'restore', null)}
+                >
+                  {r.status === 'active' ? <Archive /> : <ArchiveRestore />}
+                  {t(r.status === 'active' ? 'archiveLobby' : 'restoreLobby')}
+                </button>
+                <button
+                  className="ghost"
+                  data-action="delete"
+                  onClick={(e) => manage(r, 'delete', e.currentTarget.closest('.lobbyCard'))}
+                >
+                  <Trash2 />
+                  {t('deleteLobby')}
+                </button>
+              </div>
+            </div>
           ))}
         </div>
       </div>

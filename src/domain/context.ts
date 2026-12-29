@@ -23,7 +23,8 @@ export function normalizeTrailingAssistants(messages:Message[]){
  while(i&&messages[i-1].role==='assistant')i--
  return i<messages.length-1?[...messages.slice(0,i),messages.at(-1)!]:messages
 }
-export function prompt(s:State,c:Chat,m:Model){
+export {buildPrompt as prompt}
+export function buildPrompt(s:State,c:Chat,m:Model){
  const char=s.characters.find(a=>a.id===c.character)!,persona=identity(s,c)
  const pText=personaBlock(persona)
  const charDesc=[char.description,char.backstory&&'Backstory: '+char.backstory].filter(Boolean).join('\n')

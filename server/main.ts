@@ -38,6 +38,8 @@ export function appFor(db:Storage,secret=randomBytes(32).toString('hex')){
  })
  app.get('/lobby/:code',(_,res)=>res.sendFile('index.html',{root:'dist'}))
  app.use('/api',(_,res,next)=>{res.set('Cache-Control','no-store');next()})
+ app.use('/api/guest',express.json({limit:'8mb'}),express.raw({type:'application/octet-stream',limit:'8mb'}))
+ app.post('/api/lobbies/:code/upload',express.raw({type:'application/octet-stream',limit:'8mb'}))
  app.use('/api/lobbies',express.json({limit:'96kb'}))
  app.use(express.json({limit:'64mb'}),express.raw({type:'application/octet-stream',limit:'18mb'}))
  const owner=ownerAccess(app,db,secret)

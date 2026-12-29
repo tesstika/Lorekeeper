@@ -15,6 +15,7 @@ import {
   UserMinus,
   Users
 } from 'lucide-react'
+import { copyLink, CopyLink, manageLobby, useDecision, usePictures, Pictures, type Ask } from './SceneTools'
 import { api } from '../api'
 import { labels, type T, type Key } from '../i18n'
 import type { Room, GroupMessage } from '../domain/groupPrompt'
@@ -28,6 +29,7 @@ function Face({ src, code }: { src: string; code: string }) {
   return url ? <img className="avatar" alt="" src={url} /> : <Mark className="avatar" />
 }
 function Line({
+  ask,
   m,
   t,
   code,
@@ -35,6 +37,7 @@ function Line({
   edit,
   act
 }: {
+  ask: Ask
   m: GroupMessage
   t: T
   code: string
@@ -62,7 +65,18 @@ function Line({
               <Icon
                 title={t('deleteTurn')}
                 onClick={() => {
-                  if (confirm(t('deleteTurn') + '?')) void act({ type: 'delete', id: m.id })
+                  ask({
+                    title: 'deleteTurn',
+                    cta: 'deleteTurn',
+                    detail: 'messageWarning',
+                    preview: (
+                      <div>
+                        <b>{m.senderName}</b>
+                        <p>{m.text.slice(0, 160) || t('image')}</p>
+                      </div>
+                    ),
+                    run: () => act({ type: 'delete', id: m.id })
+                  })
                 }}
               >
                 <Trash2 />
@@ -70,6 +84,7 @@ function Line({
             </div>
           )}
         </div>
+        <Pictures t={t} images={m.images?.map((file) => '/api/lobbies/' + code + '/media/' + file)} />
         {m.reasoningHidden && <span className="reasoningHint">{t('reasoningHidden')}</span>}
         {m.thought && (
           <details className="groupVeil">
@@ -100,6 +115,8 @@ function Line({
 }
 type EditLobby = (room: Room, id?: string) => void
 function Cast({
+  ask,
+  report,
   edit,
   room: r,
   t,
@@ -108,6 +125,8 @@ function Cast({
   close,
   back
 }: {
+  ask: Ask
+  report: (e: unknown) => void
   edit?: EditLobby
   room: Room
   t: T
@@ -189,7 +208,18 @@ function Cast({
                 <Icon
                   title={t('kick')}
                   onClick={() => {
-                    if (confirm(t('kick') + ' · ' + p.name + '?')) void act({ type: 'kick', id: p.id })
+                    ask({
+                      title: 'kick',
+                      cta: 'kick',
+                      detail: 'kickWarning',
+                      preview: (
+                        <>
+                          <Face src={p.avatar} code={r.code} />
+                          <b>{p.name}</b>
+                        </>
+                      ),
+                      run: () => act({ type: 'kick', id: p.id })
+                    })
                   }}
                 >
                   <UserMinus />
@@ -239,31 +269,64 @@ function Cast({
           </>
         )}
       </section>
-      {open && (
+      {!open && (
+        <section className="archivedBanner">
+          <Archive />
+          {t('closedLobby')}
+        </section>
+      )}
+      {(host || open) && (
         <section className="groupControls">
           {host ? (
             <>
-              {edit && (
-                <button data-action="edit-lobby" onClick={() => edit(r)}>
-                  <Edit3 />
-                  {t('editLobby')}
+              {open ? (
+                <>
+                  {edit && (
+                    <button data-action="edit-lobby" onClick={() => edit(r)}>
+                      <Edit3 />
+                      {t('editLobby')}
+                    </button>
+                  )}
+                  <button onClick={() => act({ type: 'lock', locked: !r.locked })}>
+                    {r.locked ? <Unlock /> : <Lock />}
+                    {t(r.locked ? 'unlockLobby' : 'lockLobby')}
+                  </button>
+                  <button
+                    onClick={() =>
+                      ask({
+                        title: 'newCode',
+                        cta: 'newCode',
+                        detail: 'rotateWarning',
+                        preview: (
+                          <b>
+                            {r.title} · {r.code}
+                          </b>
+                        ),
+                        run: () => act({ type: 'rotate' })
+                      })
+                    }
+                  >
+                    <KeyRound />
+                    {t('newCode')}
+                  </button>
+                  <button data-action="archive" onClick={() => manageLobby(t, ask, r, 'archive', () => {}, report)}>
+                    <Archive />
+                    {t('archiveLobby')}
+                  </button>
+                </>
+              ) : (
+                <button
+                  data-action="restore"
+                  className="primary"
+                  onClick={() => manageLobby(t, ask, r, 'restore', () => {}, report)}
+                >
+                  <Archive />
+                  {t('restoreLobby')}
                 </button>
               )}
-              <button onClick={() => act({ type: 'lock', locked: !r.locked })}>
-                {r.locked ? <Unlock /> : <Lock />}
-                {t(r.locked ? 'unlockLobby' : 'lockLobby')}
-              </button>
-              <button onClick={() => act({ type: 'rotate' })}>
-                <KeyRound />
-                {t('newCode')}
-              </button>
-              <button
-                onClick={() => {
-                  if (confirm(t('archiveWarning'))) void act({ type: 'archive' })
-                }}
-              >
-                <Archive />
-                {t('archiveLobby')}
+              <button data-action="delete" onClick={() => manageLobby(t, ask, r, 'delete', back, report)}>
+                <Trash2 />
+                {t('deleteLobby')}
               </button>
             </>
           ) : (
@@ -294,6 +357,9 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
     pinned = useRef(true),
     last = useRef(0)
   const path = 'lobbies/' + code + '/'
+  const { ask, dialog } = useDecision(t)
+  const [copyUrl, setCopy] = useState('')
+  const pictures = usePictures(t, 'lobbies/' + code, show, sending)
   useEffect(() => {
     if (location.hostname.endsWith('.trycloudflare.com')) {
       let endpoint = path + 'snapshot'
@@ -349,6 +415,10 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
         })
       )
     listen('issue', show)
+    listen('lobby_deleted', () => {
+      stream.close()
+      back()
+    })
     listen('removed', () => {
       stream.close()
       remove(true)
@@ -363,7 +433,7 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
     const wide = matchMedia('(min-width:1200px)')
     const resize = () => toggle(wide.matches)
     function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !wide.matches) toggle(false)
+      if (e.key === 'Escape' && !document.querySelector('[role=dialog]') && !wide.matches) toggle(false)
     }
     wide.addEventListener('change', resize)
     document.addEventListener('keydown', escape)
@@ -391,9 +461,10 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
     }
   }
   async function submit() {
-    if (!text.trim() || sending || !connected) return
+    if ((!text.trim() && !pictures.images.length) || pictures.busy || sending || !connected) return
     wait(true)
-    if (await act({ type: 'message', text })) {
+    if (await act({ type: 'message', text, images: pictures.images })) {
+      pictures.clear()
       write('')
       last.current = 0
       pinned.current = true
@@ -402,22 +473,8 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
   }
   async function copy() {
     const link = location.origin + '/lobby/' + code
-    try {
-      try {
-        await navigator.clipboard.writeText(link)
-      } catch {
-        const tmp = document.createElement('textarea')
-        tmp.value = link
-        document.body.append(tmp)
-        tmp.select()
-        const ok = document.execCommand('copy')
-        tmp.remove()
-        if (!ok) throw Error()
-      }
-      show('copied')
-    } catch {
-      window.prompt(t('inviteCopy'), link)
-    }
+    if (await copyLink(link)) show('copied')
+    else setCopy(link)
   }
   if (!room || removed)
     return (
@@ -434,6 +491,8 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
   const typing = room.members.filter((p) => p.id !== mine && room.typing.includes(p.id)).map((p) => p.name)
   return (
     <div className={'roomWrap ' + (right ? 'right' : '')}>
+      {dialog}
+      {copyUrl && <CopyLink t={t} title="inviteCopy" url={copyUrl} close={() => setCopy('')} />}
       <main className="reading groupReading">
         <header>
           {nav}
@@ -499,6 +558,7 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
             )}
             {[...room.messages, ...(room.live ? [room.live] : [])].map((m) => (
               <Line
+                ask={ask}
                 key={m.id}
                 t={t}
                 code={code}
@@ -515,7 +575,9 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
             <small>{t('closedLobby')}</small>
           ) : (
             <div className="composer">
+              {pictures.preview}
               <textarea
+                onPaste={pictures.paste}
                 rows={2}
                 placeholder={t('write')}
                 maxLength={16000}
@@ -542,6 +604,7 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
                 }}
               />
               <div className="tools">
+                {pictures.attach}
                 <small className={typing.length ? 'shimmer' : ''}>
                   {!connected
                     ? t('lostConnection')
@@ -549,7 +612,11 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
                       ? typing.join(', ') + ' ' + t('typingNow')
                       : room.members.find((p) => p.id === mine)?.name}
                 </small>
-                <button className="primary" disabled={!text.trim() || sending || !connected} onClick={submit}>
+                <button
+                  className="primary"
+                  disabled={(!text.trim() && !pictures.images.length) || pictures.busy || sending || !connected}
+                  onClick={submit}
+                >
                   {t('send')}
                   <SendHorizontal />
                 </button>
@@ -559,7 +626,17 @@ export function Stage({ edit, code: initial, me, t, nav, back, ctrl }: Props) {
         </div>
       </main>
       <div className="side end" inert={!right}>
-        <Cast edit={edit} t={t} room={room} host={host} close={() => toggle(false)} back={back} act={act} />
+        <Cast
+          ask={ask}
+          report={() => show('providerError')}
+          edit={edit}
+          t={t}
+          room={room}
+          host={host}
+          close={() => toggle(false)}
+          back={back}
+          act={act}
+        />
       </div>
       {right && <div className="shade" onClick={() => toggle(false)} />}
       {notice && (

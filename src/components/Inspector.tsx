@@ -1,17 +1,17 @@
 import {useEffect} from 'react'
 import {Brain,RefreshCw,SlidersHorizontal,Eye,Orbit,PanelRightClose} from 'lucide-react'
-import {prompt} from '../domain/context'
+import {buildPrompt} from '../domain/context'
 import {defaults,modelKey} from '../domain/state'
 import {modes,providers,overrideModel,type Model,type Mode,type Provider} from '../domain/capabilities'
 import {useStudio} from '../studio'
 import {Choice,Icon,Range,Modal,type Option} from './Controls'
 import {defaultPersonaLabel,type Key,type T} from '../i18n'
 export const abbreviated=(n:number)=>n>=1000?Math.round(n/1000)+'k':String(n)
-export const modelOptions=(models:Model[],t:T):Option[]=>models.map(m=>[m.id,m.id,[abbreviated(m.contextLength),m.supportsThinking&&t('thinking'),m.supportsVision&&t('vision')].filter(Boolean).join(' · ')])
-const shortKeys:Partial<Record<Mode,Key>>={minimal:'shortMinimal',low:'shortLow',medium:'shortMedium',high:'shortHigh',xhigh:'shortXhigh',max:'shortMax'}
+export const modelOptions=(models:Pick<Model,'id'|'contextLength'|'supportsThinking'|'supportsVision'>[],t:T):Option[]=>models.map(m=>[m.id,m.id,[abbreviated(m.contextLength),m.supportsThinking&&t('thinking'),m.supportsVision&&t('vision')].filter(Boolean).join(' · ')])
+export const shortKeys:Partial<Record<Mode,Key>>={minimal:'shortMinimal',low:'shortLow',medium:'shortMedium',high:'shortHigh',xhigh:'shortXhigh',max:'shortMax'}
 export function Preview(){
  const {s,c,model,t}=useStudio()
- const plan=prompt(s,c,model)
+ const plan=buildPrompt(s,c,model)
  return <Modal title={t('what')}><p>{t('dropped')} · {plan.dropped}</p>{plan.messages.map((m,i)=><div key={i} className="preview"><b>{m.role==='system'?t('system'):m.role==='user'?t('you'):s.characters.find(a=>a.id===c.character)?.name}</b><pre>{m.content}</pre>{m.images?.map(img=><img key={img} className="avatar" src={img}/>)}</div>)}</Modal>
 }
 export function ModelPicker({provider,value,onChange}:{provider:Provider;value:string;onChange:(id:string)=>void}){
@@ -58,7 +58,7 @@ function ModeStrip(){
 }
 export function Inspector(){
  const {s,c,model:m,t,patch,snapshot,show,setRight}=useStudio()
- const plan=prompt(s,c,m),parts=['system','history','reserve','available'] as const
+ const plan=buildPrompt(s,c,m),parts=['system','history','reserve','available'] as const
  const source=m.source==='Ollama'?'Ollama /api/show':m.source==='OpenRouter'||m.source==='UnoRouter'?m.source+' API':t(m.source)
  const sourceTip=m.source==='Ollama'?t('sourceOllama'):m.source==='OpenRouter'||m.source==='UnoRouter'?t('sourceApi'):m.source==='override'?t('sourceOverride'):m.source==='registry'?t('sourceRegistry'):t('sourceEstimated')
  const fmt=(n:number)=>n.toLocaleString(s.language)

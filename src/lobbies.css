@@ -1,4 +1,4 @@
-.forgeRoster .caption button,.gateBrand button,.groupReading .tools button{margin-left:auto}
+.forgeRoster .caption button,.gateBrand button,.groupReading .tools .primary{margin-left:auto}
 .groupShelf{width:min(590px,100%);margin:4vh auto}
 .groupShelf .section,.gatePanel{background:radial-gradient(ellipse at top,var(--accent-tint),transparent 64%),var(--panel);text-align:center;border:1px solid var(--accent-border)}
 .groupShelf .section h2{justify-content:center;margin:10px 0;font-size:26px}
@@ -51,7 +51,7 @@
 .soloSetup .cover{overflow:hidden;border:1px solid var(--accent-border)}
 .savedSolo,.soloActions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .guestSolo{position:relative;height:100dvh}
-.guestSolo .tools button{margin-left:auto}
+.guestSolo .tools .primary{margin-left:auto}
 .guestSolo .byline small{overflow-wrap:anywhere}
 @media(max-width:740px){
  .welcomeChoices,.soloSetup{grid-template-columns:minmax(0,1fr)}
@@ -102,6 +102,9 @@
 .inviteChip{font:13px var(--mono);letter-spacing:.1em;color:var(--secondary);padding:9px 12px}
 .groupReading .tools small,.groupReading .byline small{overflow-wrap:anywhere;min-width:0}
 .groupReading .byline .actions{flex-shrink:0}
+.groupReading article{padding-block:14px}
+.groupReading .timeline{padding-bottom:20px}
+.groupReading .sceneImages{padding-block:4px}
 .groupReading .byline b{min-width:0}
 .groupHint{color:var(--dim);text-align:center;margin:10px auto}
 .groupPremise{padding:8px 0 20px;border-bottom:1px solid var(--line)}
@@ -129,7 +132,44 @@
 .groupControls button{justify-content:flex-start;background:none;font-size:12px;border:0;color:var(--dim)}
 .groupControls button:hover{background:var(--hover);color:var(--accent)}
 .groupControls button:last-child{color:var(--rose)}
-.groupCast .twoPass{margin-top:12px}
+.groupCast .twoPass{margin-top:12px;white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:left}
+.groupControls{grid-template-columns:minmax(0,1fr)}
+.groupControls button{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.groupControls button.primary{background:var(--accent);color:var(--void)}
+.archivedBanner{display:flex;align-items:center;gap:12px;color:var(--secondary);font-size:13px}
+.sceneDecision.gentle .ashCrest{color:var(--accent)}
+.sceneDecision .chroniclePreview img{width:88px;height:68px;object-fit:cover;object-position:center 32%;border-radius:3px}
+.sceneDecision .chroniclePreview b{font:600 19px/1.35 var(--serif)}
+.sceneDecision .chroniclePreview small{display:block;color:var(--secondary);margin-top:7px}
+.sceneDecision .chroniclePreview p{font-size:13px;color:var(--dim);margin-top:5px}
+.lobbyCard{border:1px solid var(--line);margin-bottom:16px;background:var(--panel)}
+.lobbyCard .groupLink{margin:0;border:0}
+.lobbyActions{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}
+.lobbyActions small{color:var(--secondary);display:flex;gap:6px;align-items:center;background:var(--input);padding:5px 8px}
+.lobbyActions button{font-size:12px;padding:7px 8px;color:var(--accent)}
+.lobbyActions button:first-of-type{margin-left:auto}
+.lobbyActions button:last-child{color:var(--rose)}
+.sceneImages{padding-left:0}
+.sceneImages img{display:block;border:1px solid var(--accent-border);border-radius:3px}
+.sceneImages button{padding:0}
+.composer .sceneImages{padding:10px 12px 0}
+.sceneLightbox{width:fit-content;max-width:96vw}
+.sceneLightbox .modalBody img{display:block;max-height:70dvh;max-width:100%;margin:auto}
+.soloInspector .caption{margin:24px 0 12px}
+.soloInspector .modelTags{display:block;color:var(--secondary);line-height:1.6}
+.soloInspector .range,.soloInspector .twoPass{margin-top:20px}
+.soloInspector .segmentRow button{font-size:11px;padding-inline:0}
+.soloInspector .providerList div{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;font-size:12px}
+.providerList small{text-align:right;font-size:10px}
+.providerList .availableProvider{color:var(--secondary)}
+.soloSetup .twoPass{margin-top:12px}
+.soloSetup .localHint,.soloInspector .localHint{display:block;font:12px/1.5 var(--mono);color:var(--dim);margin:8px 0}
+@media(max-width:740px){
+ .guestSolo .tools>small{display:none}
+ .sceneImages img{width:56px;height:56px}
+ .sceneDecision header h2{font-size:17px}
+ .sceneDecision .chroniclePreview img{width:60px;height:64px}
+}
 .queueList{margin-top:8px;color:var(--paper);overflow-wrap:anywhere}
 @media(max-width:1199px){
  .roomWrap.right{grid-template-columns:minmax(0,1fr) 0}

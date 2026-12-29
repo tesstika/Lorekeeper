@@ -21,6 +21,7 @@ export type Seat = {
 export type GroupMessage = {
   id: string
   memberId: string
+  images?: string[]
   senderName: string
   senderKind: 'human' | 'ai' | 'system'
   senderAvatar: string
@@ -32,6 +33,7 @@ export type GroupMessage = {
   editedAt?: number
 }
 export type Lobby = {
+  temperature?: number
   cover?: string|null
   id: string
   code: string
@@ -112,9 +114,10 @@ export function groupPrompt(
       others.join(', ') +
       '). Address the current speaker naturally. Omit the speaker prefix.'
   ].join('\n\n')
-  const messages = room.messages.map((x) => ({
+  const messages: Chat["messages"] = room.messages.map((x) => ({
     id: x.id,
     role: x.memberId === actor.id ? ('assistant' as const) : ('user' as const),
+    images: x.images,
     text: '[' + x.senderName + ']: ' + x.text
   }))
   if (messages.at(-1)?.role !== 'user')

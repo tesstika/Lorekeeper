@@ -1,5 +1,5 @@
 import { it, expect, afterEach, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
@@ -160,6 +160,11 @@ it('keeps loopback guest solo separate from the owner, checks enabled models and
   for (const path of ['state', 'sharing', 'lobbies']) expect((await request(path)).status).toBe(403)
   expect((await (await request('sharing', owner)).json()).link).toContain('#owner=private-test')
   const catalog = await (await request('guest/catalog')).json()
+  expect(catalog.providers).toEqual([
+    { provider: 'OpenRouter', ready: true },
+    { provider: 'UnoRouter', ready: false },
+    { provider: 'Ollama', ready: true }
+  ])
   expect(catalog.models.map((m: { provider: string }) => m.provider)).toEqual(['OpenRouter', 'Ollama'])
   expect(JSON.stringify(catalog)).not.toMatch(
     /secret|host template|The Starless Atlas|private note|overrides|allowGuestSolo|private-test/
@@ -193,6 +198,162 @@ it('keeps loopback guest solo separate from the owner, checks enabled models and
   expect((await request('guest/catalog')).status).toBe(403)
   expect((await request('guest/generate', '', input)).status).toBe(403)
   expect((await (await request('guest/status')).json()).enabled).toBe(false)
+})
+it('uses themed dialogs throughout the client', () => {
+  for (const file of globSync('src/**/*.{ts,tsx,js,jsx}'))
+    expect(readFileSync(file, 'utf8'), file).not.toMatch(/\b(?:confirm|alert|prompt)\s*\(/)
+})
+it('restores a read-only room and deletes an active stream and its entire transcript', async () => {
+  const { owner, act, request, events, prefix, code, joinGuest, db } = await boot()
+  const token = session(await joinGuest())
+  const read = await events(token),
+    initial = await read('snapshot')
+  const remove = (cookie: string) => request('lobbies/' + code, cookie, undefined, {}, 'DELETE')
+  await act({ type: 'archive' })
+  expect((await read('change')).status).toBe('archived')
+  expect((await act({ type: 'message', text: 'Hi' }, token)).status).toBe(409)
+  expect((await request(prefix + 'restore', token, {})).status).toBe(403)
+  expect((await remove(token)).status).toBe(403)
+  expect((await request(prefix + 'restore', owner, {})).ok).toBe(true)
+  expect((await read('change')).status).toBe('active')
+  expect((await act({ type: 'message', text: 'Hi' }, token)).ok).toBe(true)
+  let signal: AbortSignal | undefined
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    signal = init.signal!
+    return new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"message":{"content":"partial"}}\n'))
+          init.signal!.addEventListener('abort', () => c.error(init.signal!.reason))
+        }
+      })
+    )
+  })
+  await act({ type: 'speak', id: initial.members[1].id })
+  await read('delta')
+  expect((await remove(owner)).ok).toBe(true)
+  expect(await read('lobby_deleted')).toBe(true)
+  expect(signal?.aborted).toBe(true)
+  expect((await request(prefix + 'gate')).status).toBe(404)
+  for (const table of ['lobbies', 'lobby_members', 'lobby_messages', 'lobby_media'])
+    expect(db.db.prepare('select count(*) as n from ' + table).get()?.n).toBe(0)
+})
+it('scopes uploaded images to a lobby, streams them and passes WebP parts and temperature to the speaker', async () => {
+  const { owner, act, request, events, prefix, joinGuest, base, create, patch, db, code } = await boot()
+  const token = session(await joinGuest())
+  const upload = (cookie: string, body = readFileSync('public/1.webp')) =>
+    fetch(base + prefix + 'upload', {
+      method: 'POST',
+      headers: { cookie, 'X-Lorekeeper': '1', 'Content-Type': 'application/octet-stream' },
+      body
+    })
+  expect((await upload('')).status).toBe(403)
+  expect((await upload(token, Buffer.from('bad'))).status).toBe(400)
+  const { file } = await (await upload(token)).json()
+  const image = await request(prefix + 'media/' + file, token)
+  expect(image.status).toBe(200)
+  expect(image.headers.get('content-type')).toBe('image/webp')
+  expect((await request(prefix + 'media/' + file)).status).toBe(403)
+  const other = await create()
+  expect((await request('lobbies/' + other + '/media/' + file, owner)).status).toBe(403)
+  expect((await act({ type: 'message', images: [file] }, owner)).status).toBe(403)
+  expect((await act({ type: 'message', images: ['/media/secret.png'] }, token)).status).toBe(400)
+  expect((await patch({ temperature: 2.1 })).status).toBe(400)
+  expect((await patch({ temperature: 1.28 })).ok).toBe(true)
+  const read = await events(),
+    room = await read('snapshot')
+  await act({ type: 'message', text: 'Look', images: [file] }, token)
+  expect((await read('message')).messages[0].images).toEqual([file])
+  let body: any
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body))
+    return new Response('{"message":{"content":"Seen"}}\n')
+  })
+  await act({ type: 'speak', id: room.members[1].id })
+  await read('done')
+  expect(body.temperature).toBe(1.28)
+  expect(body.messages.at(-1).content[1].image_url.url).toMatch(/^data:image\/webp;base64,/)
+  await act({ type: 'archive' })
+  expect((await request('lobbies/' + code, owner, undefined, {}, 'DELETE')).ok).toBe(true)
+  expect(db.db.prepare('select count(*) as n from lobby_media').get()?.n).toBe(0)
+})
+it('shows cached cloud models without granting generation until the host supplies a key', async () => {
+  const { db, request } = await boot()
+  db.put('UnoRouter', [{ ...starter, provider: 'UnoRouter' }])
+  db.setKey('OpenRouter', '')
+  const input = {
+    characterId: 'vesper',
+    name: 'Alex',
+    provider: 'UnoRouter',
+    model: starter.id,
+    messages: [{ role: 'user', text: 'Hi' }]
+  }
+  const catalog = await (await request('guest/catalog')).json()
+  expect(catalog.models.map((m: { provider: string }) => m.provider)).toEqual(['OpenRouter', 'UnoRouter', 'Ollama'])
+  expect(catalog.providers.map((p: { ready: boolean }) => p.ready)).toEqual([false, false, true])
+  expect((await request('guest/generate', '', input)).status).toBe(403)
+  db.setKey('UnoRouter', 'private-uno-key')
+  const ready = await (await request('guest/catalog')).json()
+  expect(ready.providers[1].ready).toBe(true)
+  expect(JSON.stringify(ready)).not.toContain('private-uno-key')
+  let path = ''
+  vi.stubGlobal('fetch', async (u: string) => {
+    path = u
+    return new Response('{"message":{"content":"Hello"}}\n')
+  })
+  expect(await (await request('guest/generate', '', input)).text()).toContain('Hello')
+  expect(path).toContain('api.unorouter.com')
+})
+it('proxies guest sampling and inline images without resolving private media paths', async () => {
+  const { base, request, db } = await boot()
+  const { file } = await (
+    await fetch(base + 'guest/upload', {
+      method: 'POST',
+      headers: { 'X-Lorekeeper': '1', 'Content-Type': 'application/octet-stream' },
+      body: readFileSync('public/2.webp')
+    })
+  ).json()
+  const input = {
+    characterId: 'vesper',
+    name: 'Alex',
+    provider: 'OpenRouter',
+    model: starter.id,
+    temperature: 0.31,
+    maxTokens: 720,
+    mode: 'high',
+    messages: [{ role: 'user', text: 'Look', images: [file] }]
+  }
+  expect(
+    (
+      await request('guest/generate', '', {
+        ...input,
+        messages: [{ role: 'user', text: 'Hi', images: ['/media/secret.png'] }]
+      })
+    ).status
+  ).toBe(400)
+  expect((await request('guest/generate', '', { ...input, temperature: -1 })).status).toBe(400)
+  let body: any,
+    url = ''
+  vi.stubGlobal('fetch', async (u: string, init: RequestInit) => {
+    url = u
+    body = JSON.parse(String(init.body))
+    return new Response('{"message":{"content":"Seen"}}\n')
+  })
+  expect(await (await request('guest/generate', '', input)).text()).toContain('Seen')
+  expect(url).toContain('openrouter.ai')
+  expect(body).toMatchObject({ model: starter.id, temperature: 0.31, max_tokens: 720, reasoning: { effort: 'high' } })
+  expect(body.messages.at(-1).content[1].image_url.url).toMatch(/^data:image\/webp;base64,/)
+  const { state, revision } = db.snapshot()
+  state.caption = true
+  db.save(state, revision)
+  const calls: any[] = []
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)))
+    return Response.json({ message: { content: 'A silver lamp' } })
+  })
+  await (await request('guest/generate', '', { ...input, provider: 'Ollama', model: 'qwen3:8b', mode: 'on' })).text()
+  expect(calls[0].model).toBe('moondream')
+  expect(calls[1].messages.at(-1).content).toContain('A silver lamp')
 })
 it('guards every studio route and validates capacity, character slots and guest tokens', async () => {
   const { db, request, owner, create, code, prefix, joinGuest, act } = await boot()

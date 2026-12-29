@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { efforts, providers } from '../src/domain/capabilities.ts'
 import { groupPrompt, type Lobby, type Seat, type GroupMessage, type Room } from '../src/domain/groupPrompt.ts'
 import type { Character, Chat } from '../src/domain/state.ts'
-import type { Storage } from './storage.ts'
+import { chatImage, type Storage } from './storage.ts'
 import { cookie } from './access.ts'
 import { generate } from './providers.ts'
 
@@ -36,6 +36,7 @@ const cover = z
   .nullable()
 const create = z.object({
   cover: cover.optional(),
+  temperature: z.number().min(0).max(2).optional(),
   title: z.string().trim().min(1).max(120),
   scenario: z.string().max(12000).default(''),
   maxParticipants: z.number().int().min(3).max(5).default(4),
@@ -51,6 +52,7 @@ const edit = z.object({
   maxParticipants: z.number().int().min(3).max(5).optional(),
   turnMode: mode.optional(),
   cover: cover.optional(),
+  temperature: z.number().min(0).max(2).optional(),
   aiMembers: z
     .array(
       z.object({
@@ -70,7 +72,14 @@ const edit = z.object({
 })
 const message = z.string().trim().min(1).max(16000)
 const action = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('message'), text: message }),
+  z.object({
+    type: z.literal('message'),
+    text: z.string().trim().max(16000).default(''),
+    images: z
+      .array(z.string().regex(/^[a-f0-9]{32}\.webp$/))
+      .max(4)
+      .default([])
+  }),
   z.object({ type: z.literal('typing'), active: z.boolean() }),
   z.object({ type: z.literal('edit'), id: z.string(), text: message }),
   z.object({ type: z.literal('delete'), id: z.string() }),
@@ -93,6 +102,7 @@ function hub() {
     queue: [] as string[],
     live: undefined as GroupMessage | undefined,
     controller: undefined as AbortController | undefined,
+    deleted: false,
     sequence: 0,
     next: 0
   }
@@ -165,7 +175,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     const messages = sql
       .prepare('SELECT * FROM lobby_messages WHERE lobbyId=? ORDER BY createdAt,rowid')
       .all(id)
-      .map((row) => ({ ...row, reasoningHidden: !!row.reasoningHidden }))
+      .map((row) => ({ ...row, images: JSON.parse(String(row.images)), reasoningHidden: !!row.reasoningHidden }))
     return {
       ...row,
       locked: !!row.locked,
@@ -208,7 +218,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
   }
   function insertMessage(id: string, m: GroupMessage) {
     sql
-      .prepare('INSERT INTO lobby_messages VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .prepare('INSERT INTO lobby_messages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(
         m.id,
         id,
@@ -221,7 +231,8 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         m.model,
         +m.reasoningHidden,
         m.createdAt,
-        null
+        null,
+        JSON.stringify(m.images ?? [])
       )
   }
   function release(id: string, h: Hub) {
@@ -250,6 +261,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
           mode: ai.thinkingMode === 'twoPass' ? 'auto' : ai.thinkingMode,
           stepped: ai.thinkingMode === 'twoPass',
           budget: ai.budget,
+          temperature: room.temperature,
           messages: []
         }
         await generate(
@@ -266,7 +278,8 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
               broadcast(h, type === 'delta' ? 'delta' : 'thought', data)
             }
           },
-          (s, c, m) => groupPrompt(s, c, m, room, ai, card)
+          (s, c, m) => groupPrompt(s, c, m, room, ai, card),
+          (file) => Buffer.from(media(id, file)!.bytes as Uint8Array)
         )
         if (!ac.signal.aborted && (live.text || live.thought)) insertMessage(id, live)
       } catch (e) {
@@ -275,14 +288,14 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
           broadcast(
             h,
             'issue',
-            ['needKey', 'needHelper', 'overflow', 'ollamaOffline'].includes(code) ? code : 'providerError'
+            ['noVision', 'needKey', 'needHelper', 'overflow', 'ollamaOffline'].includes(code) ? code : 'providerError'
           )
           h.queue.length = 0
         }
       } finally {
         h.controller = undefined
         h.live = undefined
-        sync(id, h, 'done')
+        if (!h.deleted) sync(id, h, 'done')
       }
     }
     release(id, h)
@@ -292,7 +305,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     res.json(
       sql
         .prepare(
-          `SELECT l.*,count(m.id) AS seats FROM lobbies l JOIN lobby_members m ON l.id=m.lobbyId
+          `SELECT l.*,count(m.id) AS seats,(SELECT count(*) FROM lobby_messages WHERE lobbyId=l.id) AS messageCount FROM lobbies l JOIN lobby_members m ON l.id=m.lobbyId
  GROUP BY l.id ORDER BY updatedAt DESC`
         )
         .all()
@@ -320,8 +333,8 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     try {
       sql
         .prepare(
-          `INSERT INTO lobbies(id,code,title,scenario,maxParticipants,turnMode,autoReply,hostMemberId,createdAt,updatedAt)
- VALUES(?,?,?,?,?,?,?,?,?,?)`
+          `INSERT INTO lobbies(id,code,title,scenario,maxParticipants,turnMode,autoReply,hostMemberId,createdAt,updatedAt,temperature)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?)`
         )
         .run(
           id,
@@ -333,7 +346,8 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
           +(data.turnMode === 'queue' && data.autoReply),
           hostId,
           now,
-          now
+          now,
+          data.temperature ?? 0.85
         )
       insertSeat(
         id,
@@ -430,7 +444,9 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     sql.exec('BEGIN IMMEDIATE')
     try {
       sql
-        .prepare('UPDATE lobbies SET title=?,scenario=?,maxParticipants=?,turnMode=?,autoReply=?,cover=? WHERE id=?')
+        .prepare(
+          'UPDATE lobbies SET title=?,scenario=?,maxParticipants=?,turnMode=?,autoReply=?,cover=?,temperature=? WHERE id=?'
+        )
         .run(
           data.title ?? room.title,
           data.scenario ?? room.scenario,
@@ -438,6 +454,7 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
           mode,
           +(mode === 'queue' && room.autoReply),
           data.cover === undefined ? (room.cover ?? null) : data.cover,
+          data.temperature ?? room.temperature!,
           id
         )
       if (roster) {
@@ -461,9 +478,39 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     sync(id, h, 'change')
     res.json({ code: room.code })
   })
-  app.all('/api/lobbies/:code/:op', (req, res) => {
+  function media(id: string, file: string) {
+    return sql.prepare('SELECT bytes,memberId FROM lobby_media WHERE lobbyId=? AND file=?').get(id, file)
+  }
+  app.delete('/api/lobbies/:code', (req, res) => {
+    if (!owner(req)) return fail(res, 'invalid', 403)
+    const room = lobby(req.params.code.toUpperCase())
+    if (!room) return fail(res, 'missingLobby', 404)
+    const { id } = room
+    sql.exec('BEGIN IMMEDIATE')
+    try {
+      sql.prepare('DELETE FROM lobby_messages WHERE lobbyId=?').run(id)
+      sql.prepare('DELETE FROM lobby_members WHERE lobbyId=?').run(id)
+      sql.prepare('DELETE FROM lobbies WHERE id=?').run(id)
+      sql.exec('COMMIT')
+    } catch (e) {
+      sql.exec('ROLLBACK')
+      throw e
+    }
+    const h = hubs.get(id)
+    if (h) {
+      h.deleted = true
+      h.queue.length = 0
+      h.controller?.abort()
+      for (const timer of [...h.typing.values(), ...h.polling.values()]) clearTimeout(timer)
+      broadcast(h, 'lobby_deleted', true)
+      for (const client of h.clients.keys()) client.end()
+      hubs.delete(id)
+    }
+    res.json(true)
+  })
+  app.all(['/api/lobbies/:code/:op', '/api/lobbies/:code/:op/:file'], async (req, res) => {
     // Joined polling clients must survive invite rotation. Only authenticated snapshots accept a stable room ID.
-    const { code, op } = req.params
+    const { code, op } = req.params as Record<string, string>
     const room = op === 'snapshot' && code.length > 6 ? lobby(code, true) : lobby(code.toUpperCase())
     if (!room) return fail(res, 'missingLobby', 404)
     const { id } = room,
@@ -493,6 +540,19 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         me
       })
     if (!get && req.method !== 'POST') return fail(res)
+    if (req.params.file) {
+      if (!me) return fail(res, 'invalid', 403)
+      if (!get || op !== 'media') return fail(res)
+      const image = media(id, String(req.params.file))
+      if (!image) return fail(res, 'invalid', 403)
+      return res.type('webp').send(Buffer.from(image.bytes as Uint8Array))
+    }
+    if (!get && op === 'restore') {
+      if (!isHost) return fail(res, 'invalid', 403)
+      sql.prepare("UPDATE lobbies SET status='active' WHERE id=?").run(id)
+      sync(id, hubs.get(id) ?? hub(), 'change')
+      return res.json(true)
+    }
     if (!get && room.status !== 'active') return fail(res, 'closedLobby', 409)
     if (!get && op === 'join') {
       if (me) return res.json({ me })
@@ -510,6 +570,26 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
       return res.status(201).json({ me: memberId })
     }
     if (!me) return fail(res, 'invalid', 403)
+    if (!get && op === 'upload') {
+      const bytes = await chatImage(req.body)
+      const file = randomBytes(16).toString('hex') + '.webp'
+      // Only keep abandoned previews for a day. Posted images live with their messages.
+      sql
+        .prepare(
+          `DELETE FROM lobby_media WHERE lobbyId=? AND createdAt<? AND NOT EXISTS (
+        SELECT 1 FROM lobby_messages m,json_each(m.images) i WHERE m.lobbyId=lobby_media.lobbyId AND i.value=lobby_media.file
+      )`
+        )
+        .run(id, Date.now() - 86400000)
+      const inserted = sql
+        .prepare(
+          `INSERT INTO lobby_media SELECT ?,l.id,m.id,?,? FROM lobbies l JOIN lobby_members m ON l.id=m.lobbyId
+       WHERE l.id=? AND l.status='active' AND m.id=?`
+        )
+        .run(file, bytes, Date.now(), id, me)
+      if (!inserted.changes) return fail(res, 'invalid', 403)
+      return res.json({ file })
+    }
     if (get && op === 'cover') {
       if (!room.cover) return fail(res, 'invalid', 404)
       return res.type('webp').send(db.cover(room.cover))
@@ -571,14 +651,16 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
     if (a.type === 'typing') {
       if (h.clients.size || h.polling.size) typing(h, me, a.active)
     } else if (a.type === 'message') {
+      if (!a.text && !a.images.length) return fail(res)
+      if (a.images.some((file) => media(id, file)?.memberId !== me)) return fail(res, 'invalid', 403)
       typing(h, me, false)
-      insertMessage(
-        id,
-        newMessage(
+      insertMessage(id, {
+        ...newMessage(
           cast.find((p) => p.id === me)!,
           a.text
-        )
-      )
+        ),
+        images: a.images
+      })
       sync(id, h, 'message')
       if (room.autoReply && room.turnMode === 'queue' && h.queue.length < 20) {
         h.queue.push(ais[h.next++ % ais.length].id)
@@ -587,11 +669,22 @@ export function lobbyRoutes(app: Express, db: Storage, owner: (req: Request) => 
         void run(id, h)
       }
     } else if (a.type === 'edit' || a.type === 'delete') {
-      const row = sql.prepare('SELECT memberId FROM lobby_messages WHERE lobbyId=? AND id=?').get(id, a.id)
+      const row = sql.prepare('SELECT memberId,images FROM lobby_messages WHERE lobbyId=? AND id=?').get(id, a.id)
       if (!row || (!isHost && row.memberId !== me)) return fail(res, 'invalid', 403)
       if (a.type === 'edit')
         sql.prepare('UPDATE lobby_messages SET text=?,editedAt=? WHERE id=?').run(a.text, Date.now(), a.id)
-      else sql.prepare('DELETE FROM lobby_messages WHERE id=?').run(a.id)
+      else {
+        sql.prepare('DELETE FROM lobby_messages WHERE id=?').run(a.id)
+        for (const file of JSON.parse(String(row.images))) {
+          sql
+            .prepare(
+              `DELETE FROM lobby_media WHERE lobbyId=? AND file=? AND NOT EXISTS (
+            SELECT 1 FROM lobby_messages m,json_each(m.images) i WHERE m.lobbyId=? AND i.value=?
+          )`
+            )
+            .run(id, file, id, file)
+        }
+      }
       sync(id, h, 'change')
     } else if (a.type === 'leave' || a.type === 'kick') {
       const target = a.type === 'leave' ? me : a.id

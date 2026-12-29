@@ -17,15 +17,21 @@ For a hosted deployment, use your HTTPS origin and preserve the original Host he
 3. Choose the code next to the room title to copy the invitation. Share only this link or the six-character code. Friends can enter the code on the server home page.
 4. Choose **Speak** beside an AI for a manual turn. In **Queue**, select additional speakers while one is writing. Automatic replies cycle through the AI cast after human messages. **Stop** cancels the active reply and clears the queue.
 
-Closing a guest tab marks that player offline and retains their seat for reconnection. Leaving the room or removing a guest releases the seat. Rotate the invitation to invalidate the old link and lock the lobby to block new joins. Archiving makes the transcript read-only.
+Closing a guest tab marks that player offline and retains their seat for reconnection. Leaving the room or removing a guest releases the seat. Rotate the invitation to invalidate the old link and lock the lobby to block new joins. Archiving makes the transcript read-only. Choose **Lobbies → Archived → Restore lobby** to resume play. **Delete lobby** permanently removes the room, its messages and attachments and disconnects everyone.
 
-Use **Edit lobby** in the inspector to change the title, opening, seat count, cover or turn mode. A pencil beside an AI opens its settings. Keep at least one AI, stop an active speaker before replacing it and free occupied seats before shrinking the room. Changes appear for everyone. Anyone with the invitation can see the title, occupancy and a small cover preview. Full covers require room access.
+Use **Edit lobby** in the inspector to change the title, opening, seat count, cover, turn mode or temperature. Temperature applies to every AI in the room. A pencil beside an AI opens its settings. Keep at least one AI, stop an active speaker before replacing it and free occupied seats before shrinking the room. Changes appear for everyone. Anyone with the invitation can see the title, occupancy and a small cover preview. Full covers require room access.
 
 Room data and completed messages are saved in the studio SQLite database. Presence, typing, queued turns and unfinished responses are temporary. Guests can see shared prose and the thinking veil. Keep private details out of shared prompts.
 
+## Share an image
+
+Use the image button or paste into the composer. Each message accepts up to four PNG, JPEG, GIF or WebP images, up to 8 MB and 24 megapixels each. Review the thumbnails before sending. Select a thumbnail in the conversation to enlarge it.
+
+Lorekeeper optimizes images as still WebP files. Room members can view shared images. Vision models receive the image, and text-only models need image captions enabled with Moondream2 installed in Ollama. Guest solo images are stored with the scene in the browser and sent through the host for processing. Browser storage limits apply.
+
 ## Guest solo play
 
-Guests can open the server home page or use **Leave lobby** and choose **Solo 1-on-1 RP**. Pick a character, enter a name and persona, then choose a provider, model and thinking mode. **New solo chat** also lists saved scenes for resuming or deleting. **Switch to Group Lobby** returns to the welcome screen.
+Guests can open the server home page or use **Leave lobby** and choose **Solo 1-on-1 RP**. Pick a character, enter a name and persona, then choose a provider, model and thinking mode. Open the inspector from the chat header to adjust provider, model, temperature, maximum output and thinking for this scene. The composer also has a quick thinking control. A provider marked **Not configured by host** needs setup on the host. **New solo chat** also lists saved scenes for resuming or deleting. **Switch to Group Lobby** returns to the welcome screen.
 
 Solo history is saved in this browser profile's local storage for this exact server address. Anyone using the same profile can read it. Changing the tunnel address or clearing site data can make previous scenes unavailable. Requests pass through the host server to the chosen provider. Guest scenes do not enter the owner's chronicle library.
 

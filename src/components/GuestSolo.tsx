@@ -1,23 +1,199 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Plus, Edit3, SendHorizontal, Square, Trash2, BookOpen } from 'lucide-react'
+import {
+  Brain,
+  SlidersHorizontal,
+  PanelRightClose,
+  ArrowLeft,
+  Plus,
+  Edit3,
+  SendHorizontal,
+  Square,
+  Trash2,
+  BookOpen
+} from 'lucide-react'
 import { api, stream } from '../api'
 import { labels, type T, type Key } from '../i18n'
 import type { Character, Version } from '../domain/state'
 import type { Mode, Provider } from '../domain/capabilities'
-import { Choice, Icon, Mark, Portrait } from './Controls'
+import { modelOptions, shortKeys } from './Inspector'
+import { useDecision, usePictures, Pictures } from './SceneTools'
+import { Choice, Icon, Mark, Portrait, Range } from './Controls'
 import { Prose } from './Prose'
-type Model = { provider: Provider; id: string; modes: Mode[]; contextLength: number }
-type Catalog = { characters: Character[]; models: Model[] }
-type Message = Version & { role: 'assistant' | 'user' }
-type Scene = {
-  characterId: string
+type Model = {
+  provider: Provider
+  id: string
+  modes: Mode[]
+  contextLength: number
+  supportsThinking: boolean
+  supportsVision: boolean
+  maxCompletion?: number
+}
+type Catalog = { characters: Character[]; models: Model[]; providers: { provider: Provider; ready: boolean }[] }
+type Message = Version & { role: 'assistant' | 'user'; images?: string[] }
+type Settings = {
   provider: Provider
   model: string
-  thinkingMode: Mode
+  thinkingMode: Mode | 'twoPass'
   budget: number
-  name: string
-  persona: string
-  messages: Message[]
+  temperature?: number
+  maxTokens?: number
+}
+type Scene = Settings & { characterId: string; name: string; persona: string; messages: Message[] }
+function current(c: Catalog, s: Settings) {
+  return c.models.find((m) => m.provider === s.provider && m.id === s.model)
+}
+function usable(c: Catalog, s: Settings) {
+  return !!current(c, s) && c.providers.some((p) => p.provider === s.provider && p.ready)
+}
+function Generation({
+  t,
+  catalog: c,
+  settings: s,
+  update,
+  setup = false,
+  quick = false
+}: {
+  t: T
+  catalog: Catalog
+  settings: Settings
+  update: (p: Partial<Settings>) => void
+  setup?: boolean
+  quick?: boolean
+}) {
+  const models = c.models.filter((m) => m.provider === s.provider)
+  const model = current(c, s)
+  const ready = c.providers.find((p) => p.provider === s.provider)?.ready
+  const mode = s.thinkingMode
+  const modes = model?.modes ?? []
+  const toggle = (
+    <button
+      className="twoPass"
+      aria-pressed={mode === 'twoPass'}
+      onClick={() => update({ thinkingMode: mode === 'twoPass' ? 'auto' : 'twoPass' })}
+    >
+      <i />
+      {t('twoPass')}
+    </button>
+  )
+  const picker = (
+    <Choice
+      compact={quick}
+      translate={t}
+      stacked
+      label={t('mode')}
+      value={mode}
+      options={modes.map((m) => [m, t(m)])}
+      onChange={(v) => update({ thinkingMode: v as Mode })}
+    />
+  )
+  if (quick)
+    return model ? (
+      <div className="quick">
+        <Brain />
+        {model.supportsThinking ? picker : toggle}
+      </div>
+    ) : null
+  const rows =
+    modes.length > 5 ? [modes.slice(0, Math.ceil(modes.length / 2)), modes.slice(Math.ceil(modes.length / 2))] : [modes]
+  const max = Math.min(16384, model?.maxCompletion ?? 8192)
+  return (
+    <>
+      <Choice
+        translate={t}
+        stacked
+        label={t('provider')}
+        value={s.provider}
+        options={c.providers.map((p) => [p.provider, p.provider, p.ready ? undefined : t('notConfigured')])}
+        onChange={(provider) =>
+          update({
+            provider: provider as Provider,
+            model: c.models.find((m) => m.provider === provider)?.id ?? '',
+            thinkingMode: 'auto'
+          })
+        }
+      />
+      {!ready ? (
+        <small role="status" className="localHint">
+          {t('notConfigured')}
+        </small>
+      ) : (
+        !models.length && <small className="localHint">{t('noGuestModels')}</small>
+      )}
+      {!!models.length && (
+        <Choice
+          stacked
+          translate={t}
+          search
+          label={t('model')}
+          value={s.model}
+          options={modelOptions(models, t)}
+          onChange={(model) => update({ model, thinkingMode: 'auto' })}
+        />
+      )}
+      {model && (
+        <>
+          {!setup && (
+            <small className="modelTags">
+              {model.contextLength.toLocaleString()} {t('tokens')}
+              {model.supportsVision && ' · ' + t('vision')}
+              {model.supportsThinking && ' · ' + t('thinking')}
+            </small>
+          )}
+          {!model.supportsThinking ? (
+            toggle
+          ) : setup ? (
+            picker
+          ) : (
+            <>
+              <div className="caption">
+                <Brain />
+                {t('mode')}
+              </div>
+              <div className="segments" role="group" aria-label={t('mode')}>
+                {rows.map((row, i) => (
+                  <div key={i} className="segmentRow">
+                    {row.map((v) => (
+                      <button
+                        key={v}
+                        title={t(v)}
+                        data-mode={v}
+                        aria-pressed={mode === v}
+                        onClick={() => update({ thinkingMode: v })}
+                      >
+                        {t(shortKeys[v] ?? v)}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {mode === 'budget' && (
+            <Range label={t('budget')} min={1} max={8192} value={s.budget} onChange={(budget) => update({ budget })} />
+          )}
+          {!setup && (
+            <>
+              <Range
+                label={t('temperature')}
+                step={0.01}
+                max={2}
+                value={s.temperature ?? 0.85}
+                display={(s.temperature ?? 0.85).toFixed(2)}
+                onChange={(temperature) => update({ temperature })}
+              />
+              <Range
+                label={t('maxTokens')}
+                min={1}
+                max={max}
+                value={Math.min(max, s.maxTokens ?? 2048)}
+                onChange={(maxTokens) => update({ maxTokens })}
+              />
+            </>
+          )}
+        </>
+      )}
+    </>
+  )
 }
 const key = 'lorekeeper:guest:solo:v1'
 function saved(): Scene[] {
@@ -30,27 +206,28 @@ function saved(): Scene[] {
 }
 function Setup({ t, catalog, play }: { t: T; catalog: Catalog; play: (s: Scene) => void }) {
   const { characters, models } = catalog
-  const [card, pick] = useState(characters[0]),
-    [model, choose] = useState(models[0])
-  const [mode, setMode] = useState<Mode>('auto'),
-    [budget, limit] = useState(1024)
+  const [card, pick] = useState(characters[0])
+  const [settings, set] = useState<Settings>(() => {
+    const model = models.find((m) => catalog.providers.some((p) => p.provider === m.provider && p.ready))
+    return {
+      provider: model?.provider ?? catalog.providers[0].provider,
+      model: model?.id ?? models[0]?.id ?? '',
+      thinkingMode: 'auto',
+      budget: 1024,
+      temperature: 0.85,
+      maxTokens: 2048
+    }
+  })
   const [name, setName] = useState(''),
     [persona, describe] = useState('')
-  function select(m: Model) {
-    choose(m)
-    setMode('auto')
-  }
-  if (!card || !model) return <p className="warning">{t(card ? 'noGuestModels' : 'chooseCharacter')}</p>
+  if (!card) return <p className="warning">{t('chooseCharacter')}</p>
   function begin() {
     const greeting = card.first_mes?.replaceAll('{{char}}', card.name).replaceAll('{{user}}', name.trim())
     play({
       characterId: card.id,
       name: name.trim(),
       persona,
-      model: model.id,
-      provider: model.provider,
-      thinkingMode: mode,
-      budget,
+      ...settings,
       messages: greeting ? [{ role: 'assistant', text: greeting }] : []
     })
   }
@@ -81,35 +258,14 @@ function Setup({ t, catalog, play }: { t: T; catalog: Catalog; play: (s: Scene) 
             onChange={(e) => describe(e.target.value)}
           />
         </label>
-        <Choice
-          translate={t}
-          label={t('provider')}
-          value={model.provider}
-          options={[...new Set(models.map((m) => m.provider))]}
-          onChange={(v) => select(models.find((m) => m.provider === v)!)}
+        <Generation
+          setup
+          t={t}
+          catalog={catalog}
+          settings={settings}
+          update={(patch) => set({ ...settings, ...patch })}
         />
-        <Choice
-          translate={t}
-          search
-          label={t('model')}
-          value={model.id}
-          options={models.filter((m) => m.provider === model.provider).map((m) => m.id)}
-          onChange={(id) => select(models.find((m) => m.id === id && m.provider === model.provider)!)}
-        />
-        <Choice
-          translate={t}
-          label={t('mode')}
-          value={mode}
-          options={model.modes.map((v) => [v, t(v)])}
-          onChange={(v) => setMode(v as Mode)}
-        />
-        {mode === 'budget' && (
-          <label>
-            {t('budget')}
-            <input type="number" min={1} max={8192} value={budget} onChange={(e) => limit(+e.target.value)} />
-          </label>
-        )}
-        <button className="primary" disabled={!name.trim() || budget < 1 || budget > 8192} onClick={begin}>
+        <button className="primary" disabled={!name.trim() || !usable(catalog, settings)} onClick={begin}>
           {t('playSolo')}
         </button>
       </div>
@@ -129,6 +285,27 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     [revision, revise] = useState('')
   const controller = useRef<AbortController | null>(null),
     scroll = useRef<HTMLDivElement>(null)
+  const { ask, dialog } = useDecision(t)
+  const [right, toggle] = useState(innerWidth >= 1200)
+  const pictures = usePictures(t, 'guest', show, !!live)
+  const ready = !!catalog && !!scene && usable(catalog, scene)
+  function update(patch: Partial<Settings>) {
+    if (!controller.current) persist(list.map((s, i) => (i === index ? { ...s, ...patch } : s)))
+  }
+  useEffect(() => {
+    const wide = matchMedia('(min-width:1200px)')
+    const resize = () => toggle(wide.matches)
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !wide.matches && !document.querySelector('[role=dialog],[data-choice-portal]'))
+        toggle(false)
+    }
+    wide.addEventListener('change', resize)
+    document.addEventListener('keydown', escape)
+    return () => {
+      wide.removeEventListener('change', resize)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [])
   function error(e: unknown) {
     show(e instanceof Error && Object.hasOwn(labels.en, e.message) ? (e.message as Key) : 'providerError')
   }
@@ -152,7 +329,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     persist(list.map((s, i) => (i === index ? { ...s, messages } : s)))
   }
   async function generate(messages: Message[]) {
-    if (controller.current) return
+    if (controller.current || !ready) return
     show(undefined)
     save(messages)
     select(-1)
@@ -160,9 +337,21 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     const answer: Message = { role: 'assistant', text: '' }
     setLive(answer)
     try {
+      // Bound the request independently of the size of the local transcript.
+      let count = 0,
+        bytes = 0
+      const history = messages
+        .slice(-150)
+        .reverse()
+        .map(({ role, text, images }) => ({
+          role,
+          text,
+          images: images?.filter((src) => ++count <= 12 && (bytes += src.length) <= 5500000)
+        }))
+        .reverse()
       await stream(
         'guest/generate' + (location.hostname.endsWith('.trycloudflare.com') ? '?buffer=1' : ''),
-        { ...scene, messages: messages.slice(-150).map(({ role, text }) => ({ role, text })) },
+        { ...scene, messages: history },
         (event, data) => {
           if (event === 'thought_delta') answer.thought = (answer.thought ?? '') + data
           if (event === 'delta') answer.text += data
@@ -180,11 +369,13 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     }
   }
   function submit() {
-    if (!draft.trim() || controller.current) return
-    void generate([...scene.messages, { role: 'user', text: draft.trim() }])
+    if ((!draft.trim() && !pictures.images.length) || pictures.busy || !ready || controller.current) return
+    void generate([...scene.messages, { role: 'user', text: draft.trim(), images: pictures.images }])
+    pictures.clear()
     write('')
   }
   function change(i: number) {
+    pictures.clear()
     select(-1)
     show(undefined)
     open(i)
@@ -199,6 +390,7 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
   if (!scene || !card)
     return (
       <main className="gate">
+        {dialog}
         <div className="gatePanel soloGate">
           <div className="gateBrand">
             <BookOpen />
@@ -226,7 +418,25 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
                 <Icon
                   title={t('remove')}
                   onClick={() => {
-                    if (confirm(t('confirm'))) persist(list.filter((_, j) => i !== j))
+                    ask({
+                      title: 'confirm',
+                      cta: 'remove',
+                      detail: 'soloWarning',
+                      preview: (
+                        <>
+                          <Portrait person={character} />
+                          <div>
+                            <b>
+                              {character?.name} · {s.name}
+                            </b>
+                            <small>
+                              {t('messageCount')} {s.messages.length}
+                            </small>
+                          </div>
+                        </>
+                      ),
+                      run: () => persist(list.filter((_, j) => i !== j))
+                    })
                   }}
                 >
                   <Trash2 />
@@ -240,135 +450,175 @@ export function GuestSolo({ t, language, back }: { t: T; language: ReactNode; ba
     )
   const lines = live ? [...scene.messages, live] : scene.messages
   return (
-    <main className="reading guestSolo">
-      <header>
-        <Portrait person={card} />
-        <div className="headline">
-          <h2>{card.name}</h2>
-          <div className="metadata">
-            <span>{scene.model}</span>
-            <small>{t(scene.thinkingMode)}</small>
+    <div className={'roomWrap soloRoom ' + (right ? 'right' : '')}>
+      <main className="reading guestSolo">
+        <header>
+          <Portrait person={card} />
+          <div className="headline">
+            <h2>{card.name}</h2>
+            <div className="metadata">
+              <span>{scene.model}</span>
+              <small>{t(scene.thinkingMode)}</small>
+            </div>
           </div>
-        </div>
-        <button disabled={!!live} onClick={() => change(-1)}>
-          <Plus />
-          {t('newSolo')}
-        </button>
-        {exit}
-        {language}
-      </header>
-      <div className="scroll" ref={scroll}>
-        <div className="timeline">
-          <div className="chapter">✦　{t('soloRP')}　✦</div>
-          {lines.map((m, i) => {
-            const ai = m.role === 'assistant'
-            return (
-              <article className={m.role + (m === live ? ' live' : '')} key={i}>
-                <Portrait person={ai ? card : undefined} />
-                <div className="body">
-                  <div className="byline">
-                    <b>{ai ? card.name : scene.name}</b>
-                    {ai && (
-                      <small>
-                        {t('ai')} · {scene.model.split('/').pop()}
-                      </small>
+          <button disabled={!!live || pictures.busy} onClick={() => change(-1)}>
+            <Plus />
+            {t('newSolo')}
+          </button>
+          {exit}
+          {language}
+          <Icon title={t('inspector')} aria-expanded={right} onClick={() => toggle(!right)}>
+            <SlidersHorizontal />
+          </Icon>
+        </header>
+        <div className="scroll" ref={scroll}>
+          <div className="timeline">
+            <div className="chapter">✦　{t('soloRP')}　✦</div>
+            {lines.map((m, i) => {
+              const ai = m.role === 'assistant'
+              return (
+                <article className={m.role + (m === live ? ' live' : '')} key={i}>
+                  <Portrait person={ai ? card : undefined} />
+                  <div className="body">
+                    <div className="byline">
+                      <b>{ai ? card.name : scene.name}</b>
+                      {ai && (
+                        <small>
+                          {t('ai')} · {scene.model.split('/').pop()}
+                        </small>
+                      )}
+                      {!live && (
+                        <div className="actions">
+                          <Icon
+                            title={t('editTurn')}
+                            onClick={() => {
+                              select(i)
+                              revise(m.text)
+                            }}
+                          >
+                            <Edit3 />
+                          </Icon>
+                        </div>
+                      )}
+                    </div>
+                    <Pictures images={m.images} t={t} />
+                    {m.reasoningHidden && <small>{t('reasoningHidden')}</small>}
+                    {m.thought && (
+                      <details className="groupVeil">
+                        <summary>✧　{t('veil')}</summary>
+                        <p>{m.thought}</p>
+                      </details>
                     )}
-                    {!live && (
-                      <div className="actions">
-                        <Icon
-                          title={t('editTurn')}
-                          onClick={() => {
-                            select(i)
-                            revise(m.text)
-                          }}
-                        >
-                          <Edit3 />
-                        </Icon>
-                      </div>
+                    {edit !== i ? (
+                      <Prose text={m.text || '…'} />
+                    ) : (
+                      <>
+                        <textarea
+                          value={revision}
+                          maxLength={16000}
+                          onChange={(e) => revise(e.target.value)}
+                          rows={4}
+                        />
+                        <div className="soloActions">
+                          <button onClick={() => select(-1)}>{t('cancel')}</button>
+                          <button
+                            disabled={!revision.trim()}
+                            onClick={() => {
+                              save(scene.messages.map((x, j) => (i === j ? { ...m, text: revision } : x)))
+                              select(-1)
+                            }}
+                          >
+                            {t('save')}
+                          </button>
+                          {!ai && (
+                            <button
+                              className="primary"
+                              disabled={!revision.trim()}
+                              onClick={() => generate([...scene.messages.slice(0, i), { ...m, text: revision }])}
+                            >
+                              {t('saveAndRegen')}
+                            </button>
+                          )}
+                        </div>
+                      </>
                     )}
                   </div>
-                  {m.reasoningHidden && <small>{t('reasoningHidden')}</small>}
-                  {m.thought && (
-                    <details className="groupVeil">
-                      <summary>✧　{t('veil')}</summary>
-                      <p>{m.thought}</p>
-                    </details>
-                  )}
-                  {edit !== i ? (
-                    <Prose text={m.text || '…'} />
-                  ) : (
-                    <>
-                      <textarea value={revision} maxLength={16000} onChange={(e) => revise(e.target.value)} rows={4} />
-                      <div className="soloActions">
-                        <button onClick={() => select(-1)}>{t('cancel')}</button>
-                        <button
-                          disabled={!revision.trim()}
-                          onClick={() => {
-                            save(scene.messages.map((x, j) => (i === j ? { ...m, text: revision } : x)))
-                            select(-1)
-                          }}
-                        >
-                          {t('save')}
-                        </button>
-                        {!ai && (
-                          <button
-                            className="primary"
-                            disabled={!revision.trim()}
-                            onClick={() => generate([...scene.messages.slice(0, i), { ...m, text: revision }])}
-                          >
-                            {t('saveAndRegen')}
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </article>
-            )
-          })}
-        </div>
-      </div>
-      <div className="ground">
-        {notice && (
-          <p className="warning" role="alert">
-            {t(notice)}
-          </p>
-        )}
-        <div className="composer">
-          <textarea
-            placeholder={t('write')}
-            maxLength={16000}
-            value={draft}
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                submit()
-              }
-            }}
-          />
-          <div className="tools">
-            <small>{t('soloLocal')}</small>
-            <button
-              className="primary"
-              disabled={!live && !draft.trim()}
-              onClick={() => (live ? controller.current?.abort() : submit())}
-            >
-              {live ? (
-                <>
-                  <Square />
-                  {t('stop')}
-                </>
-              ) : (
-                <>
-                  {t('send')}
-                  <SendHorizontal />
-                </>
-              )}
-            </button>
+                </article>
+              )
+            })}
           </div>
         </div>
+        <div className="ground">
+          {notice && (
+            <p className="warning" role="alert">
+              {t(notice)}
+            </p>
+          )}
+          <div className="composer">
+            {pictures.preview}
+            <textarea
+              onPaste={pictures.paste}
+              placeholder={t('write')}
+              maxLength={16000}
+              value={draft}
+              onChange={(e) => write(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  submit()
+                }
+              }}
+            />
+            <div className="tools">
+              {pictures.attach}
+              <div inert={!!live}>
+                <Generation quick t={t} catalog={catalog!} settings={scene} update={update} />
+              </div>
+              <small>{t('soloLocal')}</small>
+              <button
+                className="primary"
+                disabled={!live && (!ready || pictures.busy || (!draft.trim() && !pictures.images.length))}
+                onClick={() => (live ? controller.current?.abort() : submit())}
+              >
+                {live ? (
+                  <>
+                    <Square />
+                    {t('stop')}
+                  </>
+                ) : (
+                  <>
+                    {t('send')}
+                    <SendHorizontal />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+      <div className="side end" inert={!right}>
+        <aside className="inspector soloInspector">
+          <header>
+            <SlidersHorizontal />
+            <h2>{t('configuration')}</h2>
+            <Icon title={t('close')} onClick={() => toggle(false)}>
+              <PanelRightClose />
+            </Icon>
+          </header>
+          <section inert={!!live}>
+            <Generation t={t} catalog={catalog!} settings={scene} update={update} />
+          </section>
+          <section className="providerList">
+            {catalog!.providers.map((p) => (
+              <div key={p.provider}>
+                <span>{p.provider}</span>
+                <small className={p.ready ? 'availableProvider' : ''}>{t(p.ready ? 'ready' : 'notConfigured')}</small>
+              </div>
+            ))}
+          </section>
+        </aside>
       </div>
-    </main>
+      {right && <div className="shade" onClick={() => toggle(false)} />}
+    </div>
   )
 }

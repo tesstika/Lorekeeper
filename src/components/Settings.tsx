@@ -1,3 +1,4 @@
+import {copyLink,CopyLink} from './SceneTools'
 import {PullMeter,useMoondream,type PullProgress} from './Moondream'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {RefreshCw,KeyRound,Download,SlidersHorizontal,Brain,Image,BookOpen,Monitor,Plus,Pencil,Trash2,Palette,Copy,Share2} from 'lucide-react'
@@ -101,17 +102,12 @@ export function Language({compact=false}){
  return <Choice compact={compact} label={t('language')} value={s.language} options={ [['en','English'],['ru','Русский']] } onChange={v=>update(d=>{d.language=v as State['language']})}/>
 }
 function Sharing(){
- const {s,t,update,setNotice,error}=useStudio()
+ const {s,t,update,setNotice,error,show}=useStudio()
  const [info,set]=useState<{link:string;lan:boolean}>()
  useEffect(()=>{api('sharing').then(set).catch(error)},[])
  async function copy(){
  if(!info)return
- try{await navigator.clipboard.writeText(info.link)}catch{
- const el=document.createElement('textarea')
- el.value=info.link;document.body.append(el);el.select()
- const ok=document.execCommand('copy');el.remove()
- if(!ok){window.prompt(t('ownerLan'),info.link);return}
- }
+ if(!await copyLink(info.link)){show(<CopyLink t={t} title="ownerLan" url={info.link} close={()=>show(null)}/>);return}
  setNotice(t('copied'))
  }
  return <section className="section sharing"><h2><Share2/>{t('sharing')}</h2>
